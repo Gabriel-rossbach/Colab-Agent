@@ -3,6 +3,7 @@ package com.colabfleet;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,9 +67,10 @@ class FleetBackendIntegrationTest {
         MvcResult createdResult = mockMvc.perform(post("/api/runs")
                         .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"request\":\"pesquisar integração\",\"browserEnabled\":true}"))
+                        .content("{\"request\":\"pesquisar integração\",\"browserEnabled\":true,\"trembolona\":true}"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.state").value("PLANNING"))
+                .andExpect(jsonPath("$.trembolona").value(true))
                 .andReturn();
         String runId = objectMapper.readTree(createdResult.getResponse().getContentAsString())
                 .path("id").asText();
@@ -108,10 +110,24 @@ class FleetBackendIntegrationTest {
         Path runDir = processManager.run(runId).getRunDir();
         Files.writeString(runDir.resolve("summary.md"), "# Resumo da integração\n");
         Files.writeString(runDir.resolve("results.json"), "[{\"sucesso\":true}]");
+        Path capturesDir = runDir.resolve("browser-captures").resolve("cpu1");
+        Files.createDirectories(capturesDir);
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3};
+        Files.write(capturesDir.resolve("captura.png"), png);
         mockMvc.perform(get("/api/runs/{id}/artifacts", runId).header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary").value("# Resumo da integração\n"))
-                .andExpect(jsonPath("$.results[0].sucesso").value(true));
+                .andExpect(jsonPath("$.results[0].sucesso").value(true))
+                .andExpect(jsonPath("$.captures[0].machine").value("cpu1"))
+                .andExpect(jsonPath("$.captures[0].name").value("captura.png"));
+
+        mockMvc.perform(get("/api/runs/{id}/captures/cpu1/captura.png", runId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/runs/{id}/captures/cpu1/captura.png", runId)
+                        .header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(png));
 
         MvcResult events = mockMvc.perform(get("/api/runs/{id}/events?after=0", runId)
                         .header("Authorization", "Bearer " + TOKEN))

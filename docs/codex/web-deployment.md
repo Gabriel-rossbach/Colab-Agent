@@ -2,11 +2,12 @@
 
 ## Arquitetura publicada
 
-- **Oracle**: hospeda somente o painel Flutter Web e o orquestrador Spring Boot.
+- **Oracle**: hospeda somente o painel estático HTML/CSS/JavaScript e o orquestrador Spring Boot.
 - **Colab**: cpu6 executa o planner Ollama; cpu1–cpu5 executam as tarefas.
 - **Worker**: o Java inicia `fleet_worker.py` com `ProcessBuilder`; stdout usa JSON Lines.
-- **HTTP**: Flutter chama REST same-origin e consulta eventos a cada segundo. Não há SSE nem WebSocket.
-- **Artefatos**: cada run grava `plan.json`, `results.json`, `gates.json` e `summary.md` em volume privado. O repositório nunca é diretório web.
+- **HTTP**: o JavaScript chama REST same-origin e consulta eventos a cada segundo. Não há SSE, WebSocket, SDK de frontend nem etapa de build.
+- **Artefatos**: cada run grava `plan.json`, `results.json`, `gates.json`, `summary.md` e, quando houver browser, `browser-captures/cpuN/` em volume privado. O repositório nunca é diretório web.
+- **Capturas**: o worker inventaria as imagens antigas antes das tarefas e baixa somente arquivos novos ou alterados de `/root/.openclaw/media/browser` ao final de cada CPU. PNG/JPEG/WebP são limitados a 12 por CPU e 15 MB cada; falha de mídia não apaga o resultado principal.
 
 O navegador recebe o token Bearer digitado pelo operador, mas não recebe `NVIDIA_API_KEY`. A chave NVIDIA existe apenas no ambiente do backend e é encaminhada pelo worker aos runtimes de execução.
 
@@ -16,8 +17,9 @@ O navegador recebe o token Bearer digitado pelo operador, mas não recebe `NVIDI
 2. O backend inicia `fleet_worker.py plan` e mostra cpu6 em atividade.
 3. O plano validado fica em `WAITING_CONFIRMATION`; nenhuma tarefa de cpu1–cpu5 começa nesse estado.
 4. Somente a confirmação inicia `fleet_worker.py execute`.
-5. Os eventos estruturados atualizam máquinas, tarefas e logs. Ao terminar, o painel carrega os artefatos.
-6. O cancelamento cria `cancel.requested`; o Python tenta encerrar SSH/agentes/gateways antes do fallback de término do subprocesso Java.
+5. Os eventos estruturados atualizam máquinas, tarefas e logs. Ao terminar, o painel carrega os artefatos e mostra as capturas dentro da run selecionada em “Runs recentes”.
+6. O frontend baixa cada imagem por `GET /api/runs/{id}/captures/{machine}/{filename}` com Bearer token e usa somente URLs `blob:` temporárias em memória. As capturas não são arquivos estáticos públicos.
+7. O cancelamento cria `cancel.requested`; o Python tenta encerrar SSH/agentes/gateways antes do fallback de término do subprocesso Java.
 
 A limpeza remota é de melhor esforço. Após um cancelamento ou falha de infraestrutura, o operador deve verificar as sessões Colab antes de reutilizá-las. Ações de browser podem ter efeitos externos irreversíveis; por isso o executor não repete essas tarefas automaticamente por padrão.
 
@@ -26,10 +28,12 @@ A limpeza remota é de melhor esforço. Após um cancelamento ou falha de infrae
 | Arquivo | Uso |
 |---|---|
 | `deploy/backend.Dockerfile` | Build Java 21 e runtime com Python/CLI Colab |
-| `deploy/frontend.Dockerfile` | Build Flutter Web e imagem final Caddy |
+| `deploy/frontend.Dockerfile` | Imagem Caddy com os arquivos estáticos de `frontend/web` |
 | `deploy/compose.yaml` | Rede interna, volumes privados e publicação do proxy |
 | `deploy/Caddyfile` | Proxy same-origin, headers de segurança e SPA fallback |
 | `deploy/nginx.conf` | Alternativa equivalente para quem já usa Nginx |
+| `deploy/nginx-host.conf` | Template de Nginx direto no host, servindo somente `frontend/web` |
+| `deploy/colab-fleet-backend.service` | Template systemd para o backend em loopback |
 
 ## Preparação na VM Oracle
 
@@ -77,7 +81,23 @@ Em publicação pública nas portas padrão, use o domínio configurado. O acess
 
 ## Nginx como alternativa
 
-O Compose usa Caddy por padrão para facilitar TLS. `deploy/nginx.conf` pode ser montado em um container Nginx que sirva `frontend/build/web` em `/usr/share/nginx/html` e esteja na mesma rede do serviço `backend`. A configuração escuta na porta interna 8080, faz proxy de `/api/` e nunca serve a raiz do repositório. O TLS deve ser terminado no Nginx ou em outro proxy externo nessa alternativa.
+O Compose usa Caddy por padrão para facilitar TLS. `deploy/nginx.conf` pode ser montado em um container Nginx que sirva `frontend/web` em `/usr/share/nginx/html` e esteja na mesma rede do serviço `backend`. A configuração escuta na porta interna 8080, faz proxy de `/api/` e nunca serve a raiz do repositório. O TLS deve ser terminado no Nginx ou em outro proxy externo nessa alternativa.
+
+## Modo IA LOCAL
+
+O botão **IA LOCAL** seleciona Ollama para a próxima missão. A configuração é enviada em `localConfig`, permanece registrada na run e a confirmação humana continua obrigatória. O campo interno `trembolona` é mantido apenas para compatibilidade da API.
+
+- Modelos padrão: agentes `qwen3.5:4b`; planner `gpt-oss:20b`. Ambos podem ser alterados no painel.
+- Topologia padrão: planner cpu3/L4; executores cpu1/T4 e cpu2/T4.
+- É possível escolher planner, agentes e recursos em cpu1–cpu6. Cada run exige um planner e pelo menos um agente, com até duas tarefas por agente.
+- Limites somando planner e agentes: 2 T4, 2 L4 e 3 TPU V6E1. GPU usa `--gpu t4/l4`; TPU usa `--tpu V6E1`.
+- Ollama não possui aceleração TPU nesta integração; em TPU V6E1 ele usa a CPU do host.
+- O backend encaminha `--local-config` como argumento JSON ao worker. O Python valida novamente modelos, máquinas, funções e limites antes de provisionar.
+- O plano aceita somente os agentes configurados, inclusive máquinas não contíguas. O planner nunca recebe tarefas.
+- O painel mostra uma única grade dinâmica de consoles, sem duplicar as telas da grade normal.
+- Com o botão desativado, a execução permanece no modelo NVIDIA e não instala nem inicia Ollama nos executores.
+
+Os testes de interface usam backend simulado e não comprovam disponibilidade de GPU, download do modelo ou execução real no Colab. Verificação de uma fleet real exige autorização e uma run separada.
 
 ## Operação e limites desta versão
 

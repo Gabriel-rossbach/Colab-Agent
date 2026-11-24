@@ -101,6 +101,13 @@ public class DefaultWorkerProcessManager implements WorkerProcessManager {
             if (run.isBrowserEnabled()) {
                 arguments.add("--browser");
             }
+            if (run.isTrembolona()) {
+                arguments.add("--trembolona");
+                if (run.getLocalConfig() != null) {
+                    arguments.add("--local-config");
+                    arguments.add(objectMapper.writeValueAsString(run.getLocalConfig()));
+                }
+            }
 
             ProcessBuilder processBuilder = new ProcessBuilder(arguments);
             processBuilder.directory(repoRoot.toFile());

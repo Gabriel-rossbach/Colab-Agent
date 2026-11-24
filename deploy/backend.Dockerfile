@@ -9,7 +9,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/fleet-venv \
-    && /opt/fleet-venv/bin/pip install --no-cache-dir "python-dotenv>=1.0,<2" "colab-cli>=0.1" \
+    && /opt/fleet-venv/bin/pip install --no-cache-dir "python-dotenv>=1.0,<2" "google-colab-cli>=0.8.0,<1" "keyrings.alt>=5.0,<6" \
     && groupadd --system fleet \
     && useradd --system --gid fleet --home-dir /home/fleet --create-home fleet \
     && mkdir -p /var/lib/fleet/runs \

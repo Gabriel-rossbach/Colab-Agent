@@ -9,7 +9,7 @@ O **Colab Agent Fleet** orquestra uma **lane de planejamento (GPU)** + **lane de
 3. **Gates** → Promotion gate implementado: taxa mínima de sucesso das tarefas
 4. **Dashboards** → TUI e painel Web com humano no loop para aprovar o plano e monitorar
 
-O painel Web é servido por Flutter Web + proxy same-origin; o backend Spring Boot supervisiona `fleet_worker.py`, que emite JSON Lines e grava artefatos privados. A implantação Oracle, os limites de persistência e o fluxo de autenticação estão em [web-deployment.md](web-deployment.md).
+O painel Web usa HTML/CSS/JavaScript puro + proxy same-origin, sem etapa de build; o backend Spring Boot supervisiona `fleet_worker.py`, que emite JSON Lines e grava artefatos privados. A implantação Oracle, os limites de persistência e o fluxo de autenticação estão em [web-deployment.md](web-deployment.md).
 
 ## Início rápido para o Codex
 
@@ -60,7 +60,7 @@ python3 skill/colab_agent_fleet/scripts/validate_fleet_plan.py \
 | `skill/colab_agent_fleet/SKILL.md` | Manifesto da skill, uso, regras, lista de scripts |
 | `fleet_worker.py` | Worker JSON Lines usado pelo backend Web |
 | `backend/` | API Spring Boot, autenticação e supervisão de subprocessos |
-| `frontend/` | Painel Flutter Web com polling e seis máquinas |
+| `frontend/web/` | Painel HTML/CSS/JavaScript com polling e seis máquinas |
 | `deploy/` | Docker Compose, Caddy e Nginx para Oracle |
 | `skill/colab_agent_fleet/scripts/init_fleet_plan.py` | Planejador: LN → JSON de plano validado |
 | `skill/colab_agent_fleet/scripts/run_fleet.py` | Executor: roda o plano na fleet Colab |

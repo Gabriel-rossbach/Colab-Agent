@@ -60,7 +60,14 @@ class DefaultWorkerProcessManagerTest {
         String runId = UUID.randomUUID().toString();
         String request = "pesquisar carros; $(touch should-not-exist)";
         Path runDir = Files.createDirectories(tempDir.resolve("run"));
-        Run run = new Run(runId, request, true, runDir);
+        ObjectNode localConfig = objectMapper.createObjectNode();
+        localConfig.put("agentModel", "qwen3.5:4b");
+        localConfig.put("plannerModel", "gpt-oss:20b");
+        localConfig.putObject("planner").put("machine", "cpu3").put("resource", "l4");
+        var executors = localConfig.putArray("executors");
+        executors.addObject().put("machine", "cpu1").put("resource", "t4");
+        executors.addObject().put("machine", "cpu2").put("resource", "t4");
+        Run run = new Run(runId, request, true, true, localConfig, runDir);
 
         CountDownLatch planExit = new CountDownLatch(1);
         processManager.plan(run, events::add, exit -> recordExit(exit, planExit));
@@ -72,11 +79,13 @@ class DefaultWorkerProcessManagerTest {
 
         assertEquals(List.of(
                 "plan", "--run-id", runId, "--request", request,
-                "--run-dir", runDir.toString(), "--browser"),
+                "--run-dir", runDir.toString(), "--browser", "--trembolona",
+                "--local-config", objectMapper.writeValueAsString(localConfig)),
                 Files.readAllLines(tempDir.resolve("args-plan.txt")));
         assertEquals(List.of(
                 "execute", "--run-id", runId,
-                "--run-dir", runDir.toString(), "--browser"),
+                "--run-dir", runDir.toString(), "--browser", "--trembolona",
+                "--local-config", objectMapper.writeValueAsString(localConfig)),
                 Files.readAllLines(tempDir.resolve("args-execute.txt")));
         assertEquals(2, exits.size());
         assertFalse(Files.exists(tempDir.resolve("should-not-exist")));

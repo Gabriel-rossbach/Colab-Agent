@@ -29,6 +29,13 @@ from run_fleet import (
     rodar_maquina,
 )
 from validate_fleet_plan import validar_plano_json
+from local_config import (
+    executor_cpus,
+    executor_for_machine,
+    normalize_local_config,
+    resource_flags,
+    resource_label,
+)
 
 EVENT_FIELDS = {
     "run.state": {"state", "message"},
@@ -96,10 +103,26 @@ def _planner_config() -> tuple[str, str]:
 
 
 class FleetWorker:
-    def __init__(self, run_id: str, run_dir: Path, browser: bool):
+    def __init__(
+        self,
+        run_id: str,
+        run_dir: Path,
+        browser: bool,
+        trembolona: bool = False,
+        local_config: str | dict | None = None,
+    ):
         self.run_id = run_id
         self.run_dir = _prepare_run_dir(run_dir)
         self.browser = browser
+        self.trembolona = trembolona
+        self.local_config = (
+            normalize_local_config(
+                local_config,
+                default_planner_model=os.getenv("MODELO_PLANEJADOR", "gpt-oss:20b"),
+            )
+            if trembolona
+            else None
+        )
         self.cancel_path = self.run_dir / "cancel.requested"
         self.emitter = JsonEmitter(run_id)
 
@@ -108,49 +131,79 @@ class FleetWorker:
             raise FleetCancelled("Cancelamento solicitado pelo backend")
 
     async def plan(self, request: str) -> int:
+        if self.trembolona:
+            planner = self.local_config["planner"]
+            planner_machine = planner["machine"]
+            model = self.local_config["plannerModel"]
+            flags = resource_flags(planner["resource"])
+            executores = self.local_config["executors"]
+            resumo_executores = ", ".join(
+                f"{role['machine']}/{resource_label(role['resource'])}" for role in executores
+            )
+        else:
+            planner_machine = "cpu6"
+            model, flags = _planner_config()
+            resumo_executores = "cpu1–cpu5"
         self.emitter.emit("run.state", state="PLANNING")
+        if self.trembolona:
+            self.emitter.log(
+                planner_machine,
+                f"IA LOCAL ativa: planner {planner_machine}/{resource_label(planner['resource'])} "
+                f"com {model}; executores {resumo_executores} com "
+                f"{self.local_config['agentModel']}, sem API NVIDIA.",
+            )
         self.emitter.emit(
             "machine.state",
-            machine="cpu6",
+            machine=planner_machine,
             state="RUNNING",
             message="Gerando e validando o plano",
         )
         try:
             self._check_cancelled()
-            model, flags = _planner_config()
             plan = await asyncio.to_thread(
                 gerar_plano,
                 request,
                 model,
                 2,
-                "cpu6",
-                self.emitter.logger("cpu6"),
+                planner_machine,
+                self.emitter.logger(planner_machine),
                 flags,
                 self.browser,
                 self.cancel_path,
+                self.trembolona,
+                executor_cpus(self.local_config) if self.trembolona else None,
             )
             self._check_cancelled()
             if not plan or not plan.get("tasks"):
                 raise RuntimeError("O planejador não retornou um plano válido")
 
-            valid, errors = validar_plano_json(plan, request, self.browser)
+            valid, errors = validar_plano_json(
+                plan,
+                request,
+                self.browser,
+                self.trembolona,
+                executor_cpus(self.local_config) if self.trembolona else None,
+            )
             if not valid:
                 raise RuntimeError("Plano inválido: " + "; ".join(errors))
             _write_json_private(self.run_dir / "plan.json", plan)
             self.emitter.emit("plan.ready", plan=sanitize_for_public(plan))
-            self.emitter.emit("machine.state", machine="cpu6", state="COMPLETED")
+            self.emitter.emit("machine.state", machine=planner_machine, state="COMPLETED")
             self.emitter.emit("run.state", state="WAITING_CONFIRMATION")
             return 0
         except (FleetCancelled, PlannerCancelled):
-            self.emitter.emit("machine.state", machine="cpu6", state="CANCELLED")
+            self.emitter.emit("machine.state", machine=planner_machine, state="CANCELLED")
             self.emitter.emit("run.state", state="CANCELLED")
             return 4
         except Exception as exc:
-            self.emitter.emit("machine.state", machine="cpu6", state="FAILED")
+            self.emitter.emit("machine.state", machine=planner_machine, state="FAILED")
             self.emitter.emit("run.state", state="FAILED", message=redact_text(str(exc)))
             return 1
 
-    async def _run_machine(self, machine: str, tasks: list[dict], api_key: str):
+    async def _run_machine(self, machine: str, tasks: list[dict], api_key: str | None):
+        local_role = (
+            executor_for_machine(self.local_config, machine) if self.trembolona else None
+        )
         try:
             return await rodar_maquina(
                 machine,
@@ -158,8 +211,12 @@ class FleetWorker:
                 api_key,
                 self.emitter.logger(machine),
                 use_browser=self.browser,
+                trembolona=self.trembolona,
+                local_model=self.local_config["agentModel"] if self.trembolona else None,
+                resource_override=resource_flags(local_role["resource"]) if local_role else None,
                 event_callback=self.emitter.external,
                 cancel_path=self.cancel_path,
+                capture_dir=self.run_dir / "browser-captures" / machine,
             )
         except FleetCancelled:
             self.emitter.emit("machine.state", machine=machine, state="CANCELLED")
@@ -202,11 +259,17 @@ class FleetWorker:
             self._check_cancelled()
             with open(self.run_dir / "plan.json", "r", encoding="utf-8") as handle:
                 plan = json.load(handle)
-            valid, errors = validar_plano_json(plan, plan.get("request", ""), self.browser)
+            valid, errors = validar_plano_json(
+                plan,
+                plan.get("request", ""),
+                self.browser,
+                self.trembolona,
+                executor_cpus(self.local_config) if self.trembolona else None,
+            )
             if not valid:
                 raise RuntimeError("Plano inválido: " + "; ".join(errors))
-            api_key = os.getenv("NVIDIA_API_KEY", "")
-            if not api_key:
+            api_key = None if self.trembolona else os.getenv("NVIDIA_API_KEY", "")
+            if not self.trembolona and not api_key:
                 raise RuntimeError("NVIDIA_API_KEY não definida no worker")
 
             tasks = plan["tasks"]
@@ -268,6 +331,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--run-dir", required=True, type=Path)
     parser.add_argument("--request")
     parser.add_argument("--browser", action="store_true")
+    parser.add_argument("--trembolona", action="store_true")
+    parser.add_argument("--local-config", help="JSON da topologia IA LOCAL")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", args.run_id):
         parser.error("run-id inválido")
@@ -279,7 +344,13 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
-    worker = FleetWorker(args.run_id, args.run_dir, args.browser)
+    try:
+        worker = FleetWorker(
+            args.run_id, args.run_dir, args.browser, args.trembolona, args.local_config
+        )
+    except ValueError as exc:
+        JsonEmitter(args.run_id).emit("run.state", state="FAILED", message=str(exc))
+        raise SystemExit(2) from exc
     try:
         if args.command == "plan":
             code = asyncio.run(worker.plan(args.request.strip()))

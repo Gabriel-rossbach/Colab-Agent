@@ -37,7 +37,7 @@ class ApiException implements Exception {
   }
 
   @override
-  String toString() => 'ApiException: ${userMessage}';
+  String toString() => 'ApiException: $userMessage';
 }
 
 /// Cliente HTTP enxuto. O token existe somente nesta instância em memória.
@@ -77,9 +77,8 @@ class FleetApiClient {
   }
 
   static Uri _directoryUri(Uri uri) {
-    final path = uri.path.isEmpty || uri.path.endsWith('/')
-        ? uri.path
-        : '${uri.path}/';
+    final path =
+        uri.path.isEmpty || uri.path.endsWith('/') ? uri.path : '${uri.path}/';
     return uri.replace(path: path, query: null, fragment: null);
   }
 
@@ -89,7 +88,8 @@ class FleetApiClient {
     );
   }
 
-  Map<String, String> _headers({required bool requiresAuth, bool hasBody = false}) {
+  Map<String, String> _headers(
+      {required bool requiresAuth, bool hasBody = false}) {
     final headers = <String, String>{'Accept': 'application/json'};
     if (hasBody) {
       headers['Content-Type'] = 'application/json; charset=utf-8';
@@ -155,7 +155,8 @@ class FleetApiClient {
     try {
       final decoded = jsonDecode(body);
       if (decoded is Map) {
-        final value = decoded['detail'] ?? decoded['message'] ?? decoded['error'];
+        final value =
+            decoded['detail'] ?? decoded['message'] ?? decoded['error'];
         if (value is String) detail = value;
       }
     } on FormatException {
@@ -187,7 +188,8 @@ class FleetApiClient {
   }
 
   Future<Map<String, dynamic>> health() async {
-    final data = _asMap(await _request('GET', 'api/health', requiresAuth: false));
+    final data =
+        _asMap(await _request('GET', 'api/health', requiresAuth: false));
     final status = data['status'];
     if (status is! String || status.toUpperCase() != 'UP') {
       throw ApiException(
@@ -207,7 +209,8 @@ class FleetApiClient {
   }
 
   Future<FleetRun> getRun(String id) async {
-    final data = _asMap(await _request('GET', 'api/runs/${Uri.encodeComponent(id)}'));
+    final data =
+        _asMap(await _request('GET', 'api/runs/${Uri.encodeComponent(id)}'));
     return FleetRun.fromJson(data);
   }
 

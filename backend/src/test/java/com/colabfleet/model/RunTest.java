@@ -52,6 +52,22 @@ class RunTest {
     }
 
     @Test
+    void localConfigUsesDefensiveCopies() {
+        ObjectNode config = objectMapper.createObjectNode();
+        config.put("agentModel", "qwen3.5:4b");
+        config.putObject("planner").put("machine", "cpu3").put("resource", "l4");
+        config.putArray("executors").addObject().put("machine", "cpu1").put("resource", "t4");
+        Run run = new Run("run-1", "request", false, true, config, Path.of("run-dir"));
+
+        ((ObjectNode) config.get("planner")).put("machine", "cpu6");
+        ObjectNode returned = (ObjectNode) run.getLocalConfig();
+        ((ObjectNode) returned.get("planner")).put("machine", "cpu5");
+
+        assertEquals("cpu3", run.getLocalConfig().path("planner").path("machine").asText());
+        assertEquals("cpu3", run.toResponse().localConfig().path("planner").path("machine").asText());
+    }
+
+    @Test
     void returnedEventsCannotMutateTheStoredEvent() {
         Run run = new Run("run-1", "request", false, Path.of("run-dir"));
         ObjectNode event = objectMapper.createObjectNode();

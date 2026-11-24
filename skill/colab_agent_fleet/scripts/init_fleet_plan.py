@@ -2,7 +2,13 @@
 """
 Gera fleet plan JSON válido a partir de pedido em linguagem natural.
 Usa Ollama local (gpt-oss:20b) ou endpoint OpenAI-compatível.
-Pode rodar o planner em máquina remota Colab (ex: cpu6 GPU) via SSH.
+No modo normal, pode rodar o planner remoto em cpu6/T4 via SSH.
+
+Suporte a IA LOCAL:
+- Topologia e modelos configuráveis por run via localConfig
+- Padrão: planner cpu3/L4 e executores cpu1/T4 + cpu2/T4
+- Recursos permitidos: até 2 T4, 2 L4 e 3 TPU V6E1 por run
+- O planner nunca executa tarefas; cada executor recebe no máximo duas
 """
 
 import argparse
@@ -31,8 +37,8 @@ def _validar_nome_maquina(maquina: str) -> None:
 
 
 def _validar_flags_gpu(flags: str) -> None:
-    if flags and not re.fullmatch(r"--gpu (t4|l4|a100)", flags):
-        raise ValueError("Flags de GPU permitidas: --gpu t4, --gpu l4 ou --gpu a100")
+    if flags and not re.fullmatch(r"--gpu (t4|l4|a100)|--tpu (V5E1|V6E1)", flags):
+        raise ValueError("Flags permitidas: --gpu t4/l4/a100 ou --tpu V5E1/V6E1")
 
 
 async def _encerrar_processo(proc) -> None:
@@ -115,31 +121,52 @@ from validate_fleet_plan import (
     MAX_POR_MAQUINA,
     MAX_TAREFAS,
 )
+from local_config import executor_cpus, normalize_local_config, resource_flags
 
 # ─── PLANNER SKILL (prompt de sistema) ────────────────────────────
 SKILL_PLANEJADOR = """\
 Você é um planejador. Recebe um pedido e devolve uma lista de tarefas no formato:
 [cpuN] [tarefaK] prompt
 
-Regras:
-- Máquinas: cpu1 a cpu5 (cpu6 é GPU do planner, NÃO use para tarefas)
-- Máximo 2 tarefas por máquina (tarefa1, tarefa2)
-- Distribua equilibrado: 1 tarefa → cpu1; 2-4 tarefas → cpu1 e cpu2; 5+ → cpu1, cpu2, cpu3...
-- Cada prompt: "Use web_search para pesquisar [o que o pedido pediu]. Traga em português."
-- Se pedir browser/login/screenshot: "Use browser para [ação específica]."
-- IMPORTANTE: Cada tarefa deve ter um QUERY DIFERENTE. Se o pedido pede "5 plugins", crie ângulos diferentes:
-  * tarefa1: "plugins de navegação para OpenClaw"
-  * tarefa2: "extensões de navegação OpenClaw disponíveis"
-  * tarefa3: "como instalar plugins no OpenClaw"
-  * tarefa4: "melhores plugins OpenClaw para navegação web"
+REGRAS DE FORMATO:
+- Máquinas executoras: cpu1 a cpu5. cpu6 é a GPU do planner e NUNCA executa tarefas.
+- Máximo 2 tarefas por máquina (tarefa1, tarefa2).
 - Responda SÓ com as linhas de tarefas. Sem introdução, markdown ou explicação.
 
-Exemplo:
-Pedido: pesquisa 5 carros rápidos e 5 motos rápidas
+ISOLAMENTO DAS CPUs — REGRA OBRIGATÓRIA:
+- Cada CPU é uma VM Colab separada. Elas NÃO compartilham browser, abas, páginas abertas, cookies, login, sessão, localStorage, arquivos, downloads, processos, variáveis ou memória.
+- Uma tarefa NÃO vê o prompt, o resultado nem o ambiente de outra tarefa. A ordem de execução entre CPUs NÃO é garantida.
+- Mesmo na mesma CPU, não presuma memória entre agentes ou tarefas. Se um passo depende do estado criado pelo passo anterior, os dois pertencem à MESMA tarefa.
+- Nunca escreva "continue a tarefa anterior", "use a sessão de outra CPU", "com o arquivo da outra tarefa" ou dependências equivalentes.
+
+ATOMICIDADE DE JORNADAS COM ESTADO:
+- Uma jornada com estado = UMA tarefa em UMA CPU. Inclua TODOS os passos no mesmo prompt: abrir o site, localizar a ação, preencher, revisar e submeter quando autorizado.
+- Cadastro, login, checkout, formulário multipágina, CAPTCHA, download seguido de análise e qualquer fluxo que dependa da mesma página/sessão NÃO podem ser divididos entre tarefas ou CPUs.
+- Não crie tarefas extras só para usar mais máquinas. Um único fluxo de cadastro gera somente uma tarefa em cpu1.
+- Só distribua entre CPUs trabalhos independentes, como pesquisas com queries/categorias diferentes. Nesse caso use 1 tarefa → cpu1; 2-4 → cpu1 e cpu2; 5+ → cpu1, cpu2, cpu3...
+- Em pesquisas paralelas, cada tarefa deve ter um QUERY DIFERENTE, sem prompts duplicados.
+- Cada tarefa deve ser autocontida e trazer todo o contexto necessário no próprio prompt.
+- Para ações externas, não presuma sucesso e não declare que outra tarefa fez algo. Exija evidência observada. Não invente dados ou credenciais; se faltarem dados, a tarefa deve informar o que é necessário.
+
+FERRAMENTAS:
+- Pesquisa: "Use web_search para pesquisar [objetivo]. Traga em português."
+- Browser/login/screenshot/formulário: "Use browser para [jornada completa]. Traga em português."
+
+EXEMPLO ERRADO — dependência entre VMs:
+[cpu1] [tarefa1] Use browser para abrir um site e localizar o cadastro.
+[cpu2] [tarefa1] Use browser para preencher e submeter o cadastro.
+Por que está errado: cpu2 abre outra VM e outro browser; ela não recebe a página nem a sessão de cpu1.
+
+EXEMPLO CERTO — jornada atômica:
+Pedido: faça o cadastro no site exemplo.com
+[cpu1] [tarefa1] Use browser para acessar https://exemplo.com, localizar o cadastro e concluir todas as etapas na mesma sessão. Use somente os dados fornecidos no pedido; se faltarem dados, informe o necessário. Traga evidência e responda em português.
+
+EXEMPLO CERTO — trabalho independente:
+Pedido: pesquise 5 carros rápidos e 5 motos rápidas
 [cpu1] [tarefa1] Use web_search para pesquisar os 5 carros mais rápidos. Traga em português.
 [cpu2] [tarefa1] Use web_search para pesquisar as 5 motos mais rápidas. Traga em português.
 
-Exemplo 2 (uma categoria, vários ângulos):
+EXEMPLO CERTO — uma categoria, vários ângulos independentes:
 Pedido: pesquise 5 plugins de navegação para OpenClaw
 [cpu1] [tarefa1] Use web_search para pesquisar plugins de navegação para OpenClaw. Traga em português.
 [cpu1] [tarefa2] Use web_search para pesquisar extensões de navegação OpenClaw disponíveis. Traga em português.
@@ -147,19 +174,20 @@ Pedido: pesquise 5 plugins de navegação para OpenClaw
 [cpu2] [tarefa2] Use web_search para pesquisar melhores plugins OpenClaw para navegação web. Traga em português.
 """
 
-# ─── SCRIPT PLANNER REMOTO (para rodar no cpu6 via SSH) ───────────────
+# ─── SCRIPT PLANNER REMOTO (cpu6 normal ou cpu3 TREMBOLONA) ─────────
+# O setup é o mesmo nos dois modos; somente sessão/GPU e o plano mudam.
 SCRIPT_PLANNER_REMOTO = r"""
-echo '[cpu6] GPU:'
+echo '[__MAQUINA__] GPU:'
 nvidia-smi -L || echo '⚠️ Sem GPU: o modelo vai rodar na CPU, bem mais lento'
 
 if ! command -v ollama &> /dev/null; then
-    echo '[cpu6] Instalando Ollama...'
+    echo '[__MAQUINA__] Instalando Ollama...'
     apt-get update > /dev/null 2>&1 && apt-get install -y zstd > /dev/null 2>&1
     curl -fsSL https://ollama.com/install.sh | sh
 fi
 
 if ! curl -s http://localhost:11434/api/tags > /dev/null; then
-    echo '[cpu6] Subindo o servidor do modelo...'
+    echo '[__MAQUINA__] Subindo o servidor do modelo...'
     nohup ollama serve > /tmp/ollama.log 2>&1 &
     for i in $(seq 1 30); do
         curl -s http://localhost:11434/api/tags > /dev/null && break
@@ -168,7 +196,7 @@ if ! curl -s http://localhost:11434/api/tags > /dev/null; then
 fi
 
 if ! ollama list | grep -q "__MODELO__"; then
-    echo '[cpu6] Baixando __MODELO__ (na VM nova pode levar alguns minutos)...'
+    echo '[__MAQUINA__] Baixando __MODELO__ (na VM nova pode levar alguns minutos)...'
     ollama pull __MODELO__ > /tmp/pull.log 2>&1 || echo '⚠️ Falha no download (veja /tmp/pull.log)'
 fi
 
@@ -364,6 +392,7 @@ async def chamar_ollama_remoto(
     # Gera script
     script = (
         SCRIPT_PLANNER_REMOTO
+        .replace("__MAQUINA__", maquina)
         .replace("__MODELO__", modelo)
         .replace("__REQ_B64__", req_b64)
     )
@@ -447,6 +476,8 @@ def gerar_plano(
     flags_gpu: str = "",
     browser_enabled: bool = True,
     cancel_path: str | Path | None = None,
+    trembolona: bool = False,
+    local_executors: list[int] | None = None,
 ) -> dict | None:
     """
     Gera plano válido.
@@ -455,12 +486,29 @@ def gerar_plano(
         pedido: Pedido em linguagem natural
         modelo: Modelo Ollama (ex: gpt-oss:20b)
         max_tentativas: Tentativas de correção
-        planner_machine: Se None, usa Ollama local. Se "cpu6", usa SSH remoto.
+        planner_machine: No modo normal, "cpu6" usa SSH remoto; no TREMBOLONA, "cpu3".
+            Se None, usa Ollama local.
         callback_log: Função de log opcional (para uso remoto)
-        flags_gpu: Flags para criação da máquina GPU (ex: "--gpu t4")
+        flags_gpu: GPU do planner: "--gpu t4" no normal e "--gpu l4" no TREMBOLONA
+        trembolona: cpu3/L4 só planeja; somente cpu1/T4 e cpu2/T4 executam
     """
     mensagens = montar_mensagens(pedido, browser_enabled)
     _validar_flags_gpu(flags_gpu)
+    executores_locais = local_executors or [1, 2]
+    nomes_executores = ", ".join(f"cpu{numero}" for numero in executores_locais)
+    planner = planner_machine or "cpu3"
+    if trembolona:
+        mensagens[0]["content"] = mensagens[0]["content"].replace(
+            "cpu6 é a GPU do planner e NUNCA executa tarefas.",
+            f"{planner} é o planner e NUNCA executa tarefas neste modo.",
+        )
+        mensagens[1]["content"] += (
+            f"\n\nMODO IA LOCAL — TOPOLOGIA DESTA RUN: {planner} é o PLANNER e NUNCA executa tarefas. "
+            f"Use SOMENTE estes executores: {nomes_executores}. "
+            f"Máximo de 2 tarefas por executor e {len(executores_locais) * 2} no total. "
+            "Não use outras máquinas nas linhas do plano. "
+            "Os executores usam o modelo Ollama configurado na run, sem API NVIDIA."
+        )
 
     for tentativa in range(1, max_tentativas + 1):
         if _cancel_requested(cancel_path):
@@ -471,7 +519,7 @@ def gerar_plano(
             print(f"🧠 Tentativa {tentativa}/{max_tentativas} com {modelo}...", file=sys.stderr)
 
         if planner_machine:
-            # Modo remoto: roda no cpu6 via SSH
+            # Modo remoto: cpu6 no normal ou cpu3/L4 no TREMBOLONA
             resposta = asyncio.run(
                 chamar_ollama_remoto(
                     planner_machine,
@@ -510,7 +558,9 @@ def gerar_plano(
             continue
 
         plan = {"request": pedido, "tasks": tarefas}
-        ok, erros = validar_plano_json(plan, pedido, browser_enabled)
+        ok, erros = validar_plano_json(
+            plan, pedido, browser_enabled, trembolona, executores_locais
+        )
 
         if ok:
             total = len(tarefas)
@@ -531,18 +581,36 @@ def gerar_plano(
             for e in erros:
                 print(f"   - {e}", file=sys.stderr)
 
-        # Feedback pro modelo corrigir com exemplo de distribuição correta
         total_tarefas = len(tarefas)
-        esperadas = etiquetas_esperadas(total_tarefas)
-        exemplo = ", ".join(f"[cpu{c}] [tarefa{t}]" for c, t in esperadas)
-        
+        capacidade_local = len(executores_locais) * MAX_POR_MAQUINA
+        if trembolona and total_tarefas > capacidade_local:
+            distribuicao = (
+                f"O plano tem {total_tarefas} tarefas, mas esta configuração IA LOCAL aceita "
+                f"no máximo {capacidade_local}. Reduza o plano e use somente os executores configurados."
+            )
+        else:
+            esperadas = etiquetas_esperadas(
+                total_tarefas, executores_locais if trembolona else None
+            )
+            exemplo = ", ".join(f"[cpu{c}] [tarefa{t}]" for c, t in esperadas)
+            distribuicao = (
+                f"Para {total_tarefas} tarefas, use EXATAMENTE estas etiquetas na ordem: {exemplo}"
+            )
+        regra_maquinas = (
+            f"- Executores IA LOCAL: SOMENTE {nomes_executores}; {planner} é o planner e não recebe tarefas\n"
+            if trembolona
+            else "- Máquinas em ordem: cpu1, cpu2, cpu3... (sem pular), SOMENTE para tarefas independentes\n"
+        )
+
         mensagens.append({"role": "assistant", "content": resposta})
-        mensagens.append({"role": "user", "content": 
+        mensagens.append({"role": "user", "content":
             f"Corrija o plano. Erros:\n" + "\n".join(f"- {e}" for e in erros) +
-            f"\n\nLembre-se: para {total_tarefas} tarefas, use EXATAMENTE estas etiquetas na ordem:\n{exemplo}\n" +
+            f"\n\n{distribuicao}\n" +
             f"- Máximo 2 tarefas por máquina (tarefa1, tarefa2)\n" +
-            f"- Máquinas em ordem: cpu1, cpu2, cpu3... (sem pular)\n" +
+            regra_maquinas +
             f"- Não repita prompts\n" +
+            f"- CPUs são VMs isoladas: não compartilham browser, sessão, arquivos nem resultados\n" +
+            f"- Uma jornada com estado deve ficar inteira em UMA tarefa e UMA CPU; não a divida para paralelizar\n" +
             f"- Uma tarefa por categoria pedida"})
 
     return None
@@ -554,11 +622,48 @@ def main():
     parser.add_argument("--request", required=True, help="Pedido em linguagem natural")
     parser.add_argument("--model", default=os.getenv("MODELO_PLANEJADOR", "gpt-oss:20b"), help="Modelo Ollama")
     parser.add_argument("--max-tentativas", type=int, default=2)
-    parser.add_argument("--planner-machine", help="Máquina Colab para rodar planner (ex: cpu6). Se omitido, usa Ollama local.")
-    parser.add_argument("--flags-gpu", default=os.getenv("FLAGS_GPU", "--gpu t4"), help="Flags GPU para criar planner machine (ex: --gpu t4)")
+    parser.add_argument(
+        "--planner-machine",
+        help="Planner remoto no modo normal; IA LOCAL usa a máquina definida em localConfig.",
+    )
+    parser.add_argument(
+        "--flags-gpu",
+        default=os.getenv("FLAGS_GPU", "--gpu t4"),
+        help="Recurso do planner no modo normal; IA LOCAL usa o recurso definido em localConfig",
+    )
+    parser.add_argument(
+        "--trembolona",
+        action="store_true",
+        help="Ativa IA LOCAL; sem localConfig usa cpu3/L4 como planner e cpu1/cpu2 T4 como executores",
+    )
+    parser.add_argument("--local-config", help="JSON com modelos, planner e executores da IA LOCAL")
     args = parser.parse_args()
 
-    plan = gerar_plano(args.request, args.model, args.max_tentativas, args.planner_machine, flags_gpu=args.flags_gpu)
+    planner_machine = args.planner_machine
+    flags_gpu = args.flags_gpu
+    modelo = args.model
+    executores_locais = None
+    if args.trembolona:
+        try:
+            config = normalize_local_config(
+                args.local_config, default_planner_model=args.model
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        planner_machine = config["planner"]["machine"]
+        flags_gpu = resource_flags(config["planner"]["resource"])
+        modelo = config["plannerModel"]
+        executores_locais = executor_cpus(config)
+
+    plan = gerar_plano(
+        args.request,
+        modelo,
+        args.max_tentativas,
+        planner_machine,
+        flags_gpu=flags_gpu,
+        trembolona=args.trembolona,
+        local_executors=executores_locais,
+    )
     if not plan:
         sys.exit("❌ Falha ao gerar plan válido após todas as tentativas")
 

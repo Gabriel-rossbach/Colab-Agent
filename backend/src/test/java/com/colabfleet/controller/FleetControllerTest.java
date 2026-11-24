@@ -91,7 +91,7 @@ class FleetControllerTest {
     @Test
     void createsRunWithAcceptedStatusAndExactFields() throws Exception {
         RunResponse response = response(RunState.PLANNING);
-        when(runService.create("pesquisar carros", true)).thenReturn(response);
+        when(runService.create("pesquisar carros", true, false, null)).thenReturn(response);
 
         mockMvc.perform(post("/api/runs")
                         .header("Authorization", "Bearer " + TOKEN)
@@ -127,7 +127,7 @@ class FleetControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Execução não encontrada."));
 
-        when(runService.create("pesquisa válida", false))
+        when(runService.create("pesquisa válida", false, false, null))
                 .thenThrow(new RunConflictException("Já existe uma execução ativa."));
         mockMvc.perform(post("/api/runs")
                         .header("Authorization", "Bearer " + TOKEN)
@@ -146,7 +146,7 @@ class FleetControllerTest {
         event.put("timestamp", "2026-01-01T00:00:00Z");
         when(runService.events(eq("run-1"), anyLong())).thenReturn(List.of(event));
         when(runService.artifacts("run-1"))
-                .thenReturn(new ArtifactsResponse("", objectMapper.createArrayNode()));
+                .thenReturn(new ArtifactsResponse("", objectMapper.createArrayNode(), objectMapper.createArrayNode()));
 
         mockMvc.perform(get("/api/runs/run-1/events?after=12").header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk())
@@ -155,7 +155,7 @@ class FleetControllerTest {
 
         mockMvc.perform(get("/api/runs/run-1/artifacts").header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk())
-                .andExpect(content().json("{\"summary\":\"\",\"results\":[]}"));
+                .andExpect(content().json("{\"summary\":\"\",\"results\":[],\"captures\":[]}"));
     }
 
     private RunResponse response(RunState state) {
@@ -163,6 +163,8 @@ class FleetControllerTest {
                 "run-1",
                 "pesquisar carros",
                 true,
+                false,
+                null,
                 state,
                 null,
                 null,

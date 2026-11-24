@@ -108,6 +108,18 @@ def test_invalid_extra_angle():
     assert any("acrescentou 'segurança'" in e or "acrescentou 'seguro'" in e for e in erros)
 
 
+def test_pesquisa_sobre_formulario_nao_exige_browser():
+    plan = {
+        "request": "pesquise o cadastro do hubaula",
+        "tasks": [
+            {"cpu": 1, "task": 1, "prompt": "Use web_search para pesquisar https://hubaula.com.br/cadastro formulário e descrever os campos presentes. Traga em português."},
+            {"cpu": 2, "task": 1, "prompt": "Use web_search para pesquisar hubaula cadastro formulário campos obrigatórios e opcionais. Traga em português."},
+        ],
+    }
+    ok, erros = validar_plano_json(plan, plan["request"], browser_enabled=False, trembolona=True)
+    assert ok, erros
+
+
 def test_quase_duplicata():
     plan = {
         "request": "pesquise a e b",

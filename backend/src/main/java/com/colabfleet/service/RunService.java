@@ -2,10 +2,12 @@ package com.colabfleet.service;
 
 import com.colabfleet.config.FleetProperties;
 import com.colabfleet.exception.ArtifactAccessException;
+import com.colabfleet.exception.CaptureNotFoundException;
 import com.colabfleet.exception.RunConflictException;
 import com.colabfleet.exception.RunInfrastructureException;
 import com.colabfleet.exception.RunNotFoundException;
 import com.colabfleet.model.ArtifactsResponse;
+import com.colabfleet.model.BrowserCaptureContent;
 import com.colabfleet.model.Plan;
 import com.colabfleet.model.PlanTask;
 import com.colabfleet.model.Run;
@@ -30,12 +32,16 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -45,6 +51,11 @@ public class RunService {
     private static final int MAX_PLAN_TASKS = 256;
     private static final int MAX_SUMMARY_BYTES = 1_000_000;
     private static final int MAX_RESULTS_BYTES = 5_000_000;
+    private static final int MAX_CAPTURE_BYTES = 15_000_000;
+    private static final int MAX_CAPTURES_PER_RUN = 72;
+    private static final Pattern CAPTURE_MACHINE = Pattern.compile("cpu[1-6]");
+    private static final Pattern CAPTURE_FILENAME = Pattern.compile(
+            "[A-Za-z0-9][A-Za-z0-9_-]{0,127}\\.(?i:png|jpe?g|webp)");
     private static final Set<String> SUPPORTED_EVENTS = Set.of(
             "run.state", "machine.state", "task.state", "log", "plan.ready", "run.result");
 
@@ -62,6 +73,14 @@ public class RunService {
     }
 
     public RunResponse create(String request, boolean browserEnabled) {
+        return create(request, browserEnabled, false);
+    }
+
+    public RunResponse create(String request, boolean browserEnabled, boolean trembolona) {
+        return create(request, browserEnabled, trembolona, null);
+    }
+
+    public RunResponse create(String request, boolean browserEnabled, boolean trembolona, JsonNode localConfig) {
         synchronized (lifecycleLock) {
             boolean hasActiveRun = runs.values().stream().anyMatch(run -> run.getState().isActive());
             if (hasActiveRun) {
@@ -76,7 +95,7 @@ public class RunService {
                 throw new RunInfrastructureException("Não foi possível preparar o diretório da execução.", exception);
             }
 
-            Run run = new Run(id, request, browserEnabled, runDir);
+            Run run = new Run(id, request, browserEnabled, trembolona, localConfig, runDir);
             runs.put(id, run);
             activeCommands.put(id, WorkerCommand.PLAN);
             try {
@@ -174,7 +193,34 @@ public class RunService {
         Run run = requiredRun(id);
         String summary = SensitiveDataRedactor.redact(readSummary(run.getRunDir().resolve("summary.md")));
         ArrayNode results = SensitiveDataRedactor.redactJson(readResults(run.getRunDir().resolve("results.json")));
-        return new ArtifactsResponse(summary, results);
+        ArrayNode captures = readCaptures(id, run.getRunDir());
+        return new ArtifactsResponse(summary, results, captures);
+    }
+
+    public BrowserCaptureContent capture(String id, String machine, String filename) {
+        Run run = requiredRun(id);
+        if (!CAPTURE_MACHINE.matcher(machine).matches() || !CAPTURE_FILENAME.matcher(filename).matches()) {
+            throw new CaptureNotFoundException();
+        }
+        Path path = run.getRunDir()
+                .resolve("browser-captures")
+                .resolve(machine)
+                .resolve(filename)
+                .normalize();
+        if (!path.getParent().equals(run.getRunDir().resolve("browser-captures").resolve(machine))
+                || Files.notExists(path, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            throw new CaptureNotFoundException();
+        }
+        try (InputStream input = Files.newInputStream(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] content = input.readNBytes(MAX_CAPTURE_BYTES + 1);
+            if (content.length > MAX_CAPTURE_BYTES) {
+                throw new ArtifactAccessException(new IOException("Captura excede 15 MB."));
+            }
+            return new BrowserCaptureContent(content, captureContentType(filename));
+        } catch (IOException exception) {
+            throw new ArtifactAccessException(exception);
+        }
     }
 
     private Run requiredRun(String id) {
@@ -347,6 +393,60 @@ public class RunService {
         event.put("type", "log");
         event.put("message", message);
         run.addEvent(event);
+    }
+
+    private ArrayNode readCaptures(String runId, Path runDir) {
+        ArrayNode captures = objectMapper.createArrayNode();
+        Path root = runDir.resolve("browser-captures");
+        if (Files.notExists(root, LinkOption.NOFOLLOW_LINKS)) {
+            return captures;
+        }
+        try {
+            if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Diretório de capturas inválido.");
+            }
+            List<Path> paths = new ArrayList<>();
+            try (Stream<Path> machines = Files.list(root)) {
+                for (Path machine : machines.sorted().toList()) {
+                    if (!CAPTURE_MACHINE.matcher(machine.getFileName().toString()).matches()
+                            || !Files.isDirectory(machine, LinkOption.NOFOLLOW_LINKS)) {
+                        continue;
+                    }
+                    try (Stream<Path> files = Files.list(machine)) {
+                        for (Path path : files.sorted().toList()) {
+                            if (CAPTURE_FILENAME.matcher(path.getFileName().toString()).matches()
+                                    && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                                    && Files.size(path) > 0
+                                    && Files.size(path) <= MAX_CAPTURE_BYTES) {
+                                paths.add(path);
+                            }
+                        }
+                    }
+                }
+            }
+            for (Path path : paths.stream().limit(MAX_CAPTURES_PER_RUN).toList()) {
+                ObjectNode capture = captures.addObject();
+                String machine = path.getParent().getFileName().toString();
+                String filename = path.getFileName().toString();
+                capture.put("machine", machine);
+                capture.put("name", filename);
+                capture.put("size", Files.size(path));
+                capture.put("url", "/api/runs/" + runId + "/captures/" + machine + "/" + filename);
+            }
+            return captures;
+        } catch (IOException | RuntimeException exception) {
+            throw new ArtifactAccessException(exception);
+        }
+    }
+
+    private String captureContentType(String filename) {
+        String extension = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        return switch (extension) {
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "webp" -> "image/webp";
+            default -> throw new CaptureNotFoundException();
+        };
     }
 
     private String readSummary(Path path) {

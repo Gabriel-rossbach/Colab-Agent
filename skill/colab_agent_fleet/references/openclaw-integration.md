@@ -107,6 +107,9 @@ echo "$NVIDIA_API_KEY" | openclaw models auth paste-api-key --provider nvidia
 | `SQLite offline maintenance` | Aguarde ou reinicie o gateway; espace os disparos |
 | `gateway.mode missing` | `openclaw config set gateway.mode local` ou use `--allow-unconfigured` |
 | `auth required for plugins.enable` | O gateway exige auth; use `--auth none` em dev |
+| `No API provider registered for api: ollama` | O OpenClaw 2026.11.6 não registra esse provider nativo nesta instalação. Use `api: "openai-completions"` e `baseUrl: "http://127.0.0.1:11434/v1"`; o Ollama expõe a API OpenAI-compatível nesse endpoint. |
+| `CUDA error: out of memory` na T4 | Verifique `nvidia-smi --query-compute-apps`: filhos `llama-server` de reinícios anteriores podem permanecer na VRAM. Mate `llama-server` junto com `ollama serve` no setup/cleanup. Use 16384 tokens e desabilite `memory-core`; 32768 também excede a memória. |
+| `Context overflow: prompt too large` com Ollama nativo | `contextWindow` é só metadado nesse caminho. Defina `contextTokens` ou `params.num_ctx` no modelo, alinhe `OLLAMA_CONTEXT_LENGTH` e reduza os schemas com `tools.allow`. |
 
 ## Config do agente (agents/openai.yaml)
 ```yaml

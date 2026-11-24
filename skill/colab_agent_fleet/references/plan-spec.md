@@ -55,7 +55,34 @@ Dado `N` tarefas (1 ≤ N ≤ 10):
 | 9 | 5 | cpu1: [1,2], cpu2: [1,2], cpu3: [1,2], cpu4: [1,2], cpu5: [1] |
 | 10 | 5 | cpu1: [1,2], cpu2: [1,2], cpu3: [1,2], cpu4: [1,2], cpu5: [1,2] |
 
-**Regra**: mínimo de máquinas, máx. 2 tarefas por máquina, máquinas usadas em ordem (cpu1, cpu2...).
+**Regra**: mínimo de máquinas, máx. 2 tarefas por máquina, máquinas usadas em ordem (cpu1, cpu2...), **somente para tarefas independentes**.
+
+## Atomicidade e isolamento
+
+A tabela de distribuição não obriga o planner a dividir um pedido. Cada CPU é uma VM separada, sem browser, sessão, cookies, arquivos ou resultados compartilhados. Tarefas executam sem ordem garantida e sem acesso ao ambiente das demais.
+
+- Uma jornada com estado deve gerar **uma tarefa em uma CPU**, com todos os passos no prompt.
+- Cadastro, login, checkout, formulário multipágina e download seguido de análise não podem ser divididos.
+- Não criar tarefas extras só para usar mais máquinas.
+- Só paralelizar objetivos autocontidos e independentes.
+- Cada prompt deve conter todo o contexto necessário e não pode depender de "outra tarefa", "tarefa anterior" ou "sessão de outra CPU".
+
+Exemplo de jornada que deve produzir somente uma tarefa:
+
+```json
+{
+  "request": "faça o cadastro no site exemplo.com",
+  "tasks": [
+    {
+      "cpu": 1,
+      "task": 1,
+      "prompt": "Use browser para acessar https://exemplo.com, localizar o cadastro e concluir todas as etapas na mesma sessão. Use somente os dados fornecidos; se faltarem dados, informe o necessário. Traga evidência e responda em português."
+    }
+  ]
+}
+```
+
+Dividir "localizar cadastro" em cpu1 e "preencher/submeter" em cpu2 é inválido semanticamente, mesmo que o JSON e as etiquetas passem no validador estrutural. A confirmação humana deve rejeitar esse plano antes da execução.
 
 ## Regras de validação
 

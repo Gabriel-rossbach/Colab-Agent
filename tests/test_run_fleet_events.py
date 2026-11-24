@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import json
+import re
 
 import pytest
 
@@ -48,6 +50,16 @@ class FakeProcess:
 
 def task():
     return {"cpu": 1, "task": 1, "prompt": "Use web_search para testar. Traga em português."}
+
+
+def config_do_script(script):
+    match = re.search(
+        r"cat > /root/\.openclaw/openclaw\.json << 'JSONEOF'\n(.*?)\nJSONEOF",
+        script,
+        re.DOTALL,
+    )
+    assert match is not None
+    return json.loads(match.group(1))
 
 
 def test_eventos_e_saida_completa(monkeypatch):
@@ -129,6 +141,98 @@ def test_chave_nao_e_interpolada_no_shell():
     script = run_fleet.gerar_comando_bash("prompt de teste", chave)
     assert chave not in script
     assert base64.b64encode(chave.encode()).decode() in script
+
+
+@pytest.mark.parametrize("maquina", ["cpu1", "cpu2"])
+def test_trembolona_usa_modelo_local_t4_e_nao_injeta_nvidia(maquina):
+    script = run_fleet.gerar_comando_bash(
+        "prompt de teste", None, use_browser=False, trembolona=True, maquina=maquina
+    )
+
+    assert "--model ollama/qwen3.5:4b" in script
+    assert "GPU: t4" in script
+    assert "ollama serve" in script
+    assert "NVIDIA_API_KEY" not in script
+    assert "__NVIDIA_KEY_B64__" not in script
+
+
+@pytest.mark.parametrize("use_browser", [False, True])
+def test_trembolona_instala_zstd_antes_do_ollama_no_ubuntu(use_browser):
+    script = run_fleet.gerar_comando_bash(
+        "prompt de teste", None, use_browser=use_browser, trembolona=True, maquina="cpu1"
+    )
+
+    install_zstd = "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zstd"
+    install_ollama = "curl -fsSL https://ollama.com/install.sh | sh"
+    assert script.count(install_zstd) == 1
+    assert script.count(install_ollama) == 1
+    assert script.index(install_zstd) < script.index(install_ollama)
+
+
+@pytest.mark.parametrize(
+    "use_browser,ferramentas",
+    [(False, ["web_search"]), (True, ["web_search", "browser"])],
+)
+def test_trembolona_configura_num_ctx_e_limita_schemas(use_browser, ferramentas):
+    script = run_fleet.gerar_comando_bash(
+        "prompt de teste", None, use_browser=use_browser, trembolona=True, maquina="cpu1"
+    )
+    config = config_do_script(script)
+    model = config["models"]["providers"]["ollama"]["models"][0]
+
+    assert config["models"]["providers"]["ollama"]["api"] == "openai-completions"
+    assert config["models"]["providers"]["ollama"]["baseUrl"] == "http://127.0.0.1:11434/v1"
+    assert model["reasoning"] is True
+    assert model["contextWindow"] == 16384
+    assert model["contextTokens"] == 16384
+    assert model["params"]["num_ctx"] == 16384
+    assert model["maxTokens"] == 4096
+    assert config["plugins"]["entries"]["memory-core"]["enabled"] is False
+    assert config["tools"]["allow"] == ferramentas
+    assert "export OLLAMA_CONTEXT_LENGTH=16384" in script
+    assert '"num_ctx":16384' in script
+    assert 'pkill -9 -f "llama-server"' in script
+    if not use_browser:
+        assert "openclaw gateway --port 18789" in script
+        assert "openclaw agent --message" in script
+        assert "--json" in script
+
+
+def test_ia_local_customiza_modelo_e_tpu_v6e1():
+    script = run_fleet.gerar_comando_bash(
+        "prompt de teste",
+        None,
+        use_browser=True,
+        trembolona=True,
+        maquina="cpu4",
+        local_model="qwen3-vl:4b",
+        resource_override="--tpu V6E1",
+    )
+
+    assert "--model ollama/qwen3-vl:4b" in script
+    assert "GPU: v6e1" in script
+    assert "ollama pull qwen3-vl:4b" in script
+    assert "qwen3.5:4b" not in script
+
+
+def test_modo_normal_nao_baixa_nem_executa_modelo_local():
+    script = run_fleet.gerar_comando_bash(
+        "prompt de teste", "chave-sintetica", use_browser=False, trembolona=False
+    )
+
+    assert "--model nvidia/nemotron-3.5-lightning-30b-a3b" in script
+    assert "ollama serve" not in script
+    assert "ollama pull" not in script
+    assert "--model ollama/" not in script
+
+
+def test_trembolona_mapeia_duas_t4_e_rejeita_planner_ou_maquinas_extras():
+    assert run_fleet.gpu_para_executor("cpu1", True) == ("t4", "--gpu t4")
+    assert run_fleet.gpu_para_executor("cpu2", True) == ("t4", "--gpu t4")
+    assert run_fleet.gpu_para_executor("cpu4", False) == ("cpu", "")
+    for maquina in ("cpu3", "cpu4", "cpu5", "cpu6"):
+        with pytest.raises(ValueError, match="somente cpu1 e cpu2"):
+            run_fleet.gpu_para_executor(maquina, True)
 
 
 def test_comunicacao_de_provisionamento_aceita_cancelamento(tmp_path):

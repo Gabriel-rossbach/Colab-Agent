@@ -1,5 +1,6 @@
 package com.colabfleet.service;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -14,8 +15,10 @@ import static org.mockito.Mockito.when;
 
 import com.colabfleet.config.FleetProperties;
 import com.colabfleet.exception.ArtifactAccessException;
+import com.colabfleet.exception.CaptureNotFoundException;
 import com.colabfleet.exception.RunConflictException;
 import com.colabfleet.model.ArtifactsResponse;
+import com.colabfleet.model.BrowserCaptureContent;
 import com.colabfleet.model.Run;
 import com.colabfleet.model.RunResponse;
 import com.colabfleet.model.RunState;
@@ -171,6 +174,36 @@ class RunServiceTest {
         assertEquals("# Resumo\n", artifacts.summary());
         assertEquals(1, artifacts.results().size());
         assertTrue(artifacts.results().get(0).path("sucesso").asBoolean());
+    }
+
+    @Test
+    void listsAndReadsOnlySafeBrowserCaptures() throws Exception {
+        RunResponse created = runService.create("pesquisar páginas", true);
+        CapturedStart planning = captureStart(WorkerCommand.PLAN);
+        Path capturesDir = planning.run().getRunDir().resolve("browser-captures").resolve("cpu2");
+        Files.createDirectories(capturesDir);
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3};
+        Files.write(capturesDir.resolve("captura.png"), png);
+        Files.writeString(capturesDir.resolve("ignorar.txt"), "não é imagem");
+
+        ArtifactsResponse artifacts = runService.artifacts(created.id());
+        assertEquals(1, artifacts.captures().size());
+        assertEquals("cpu2", artifacts.captures().get(0).path("machine").asText());
+        assertEquals("captura.png", artifacts.captures().get(0).path("name").asText());
+        assertEquals(
+                "/api/runs/" + created.id() + "/captures/cpu2/captura.png",
+                artifacts.captures().get(0).path("url").asText());
+
+        BrowserCaptureContent content = runService.capture(created.id(), "cpu2", "captura.png");
+        assertArrayEquals(png, content.content());
+        assertEquals("image/png", content.contentType());
+        assertThrows(CaptureNotFoundException.class, () -> runService.capture(created.id(), "cpu2", "../results.json"));
+        assertThrows(CaptureNotFoundException.class, () -> runService.capture(created.id(), "cpu7", "captura.png"));
+
+        Path privateFile = Files.writeString(tempDir.resolve("private.txt"), "conteúdo privado");
+        Files.createSymbolicLink(capturesDir.resolve("atalho.png"), privateFile);
+        assertEquals(1, runService.artifacts(created.id()).captures().size());
+        assertThrows(CaptureNotFoundException.class, () -> runService.capture(created.id(), "cpu2", "atalho.png"));
     }
 
     @Test

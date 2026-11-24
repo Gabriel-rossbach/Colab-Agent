@@ -10,7 +10,7 @@
 | **Tokens** | GitHub PAT, token GitLab, chaves AWS | `***REDACTED***` |
 | **URLs privadas** | URLs internas do Colab, links privados de notebooks, domínios da empresa | `https://***.internal/**` |
 | **IDs de sessão** | IDs de sessão Colab (`m-s-kkb-use1b2-...`) | `m-s-***REDACTED***` |
-| **Caminhos locais** | `/home/apolo/...`, `/root/...`, `/tmp/...` | `/home/***/...` |
+| **Caminhos locais** | `/home/seu-nome/...`, `/root/...`, `/tmp/...` | `/home/***/...` |
 | **Endereços IP** | Privados (10.x, 192.168.x, 172.16-31.x) | `10.***.***.***` |
 | **Dados de clientes** | Nomes, emails, codenames de projeto | `[REDACTED]` |
 | **Alegações sem suporte** | "SOTA", "vence benchmark", "pronto para produção" sem evidência | Remover ou qualificar |

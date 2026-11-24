@@ -40,7 +40,7 @@ O Colab Agent Fleet orquestra uma **arquitetura de duas lanes** para pesquisa we
 
 ## Painel Web na Oracle
 
-O painel Flutter Web usa uma API Spring Boot same-origin e o motor Python existente. Ele preserva o fluxo de planejamento em cpu6, confirmação humana, execução em cpu1–cpu5, seis painéis de máquina, logs, browser opcional, cancelamento e resultados.
+O painel HTML/CSS/JavaScript puro usa uma API Spring Boot same-origin e o motor Python existente. Ele preserva o fluxo de planejamento em cpu6, confirmação humana, execução em cpu1–cpu5, seis painéis de máquina, logs, browser opcional, cancelamento e resultados, sem exigir SDK ou build de frontend.
 
 ```bash
 cp .env.example .env
@@ -119,7 +119,7 @@ python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
 ## Requisitos
 
 - Python 3.11+
-- CLI `colab` autenticada (`pip install colab-cli && colab login`)
+- CLI `colab` autenticada (`pip install google-colab-cli && colab login`)
 - Chave de API da NVIDIA para o Nemotron (obtenha em https://integrate.api.nvidia.com)
 - Ollama com `gpt-oss:20b` no cpu6 (ou altere `MODELO_PLANEJADOR`)
 
@@ -146,7 +146,7 @@ python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
 │       ├── dashboard-tui.md
 │       └── public-safety.md
 ├── backend/                          # API Spring Boot e supervisor do worker
-├── frontend/                         # Painel Flutter Web
+├── frontend/web/                     # Painel HTML/CSS/JavaScript sem build
 ├── deploy/                           # Docker, Compose, Caddy e Nginx
 ├── fleet_worker.py                   # Adaptador JSON Lines Java ↔ Python
 ├── docs/codex/                       # Orientação para agentes Codex

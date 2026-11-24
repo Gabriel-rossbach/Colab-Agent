@@ -1,5 +1,7 @@
 # Handoff para o Hermes — painel Web da Colab Agent Fleet
 
+> Atualização posterior: a interface foi substituída por HTML/CSS/JavaScript puro em `frontend/web/`, sem Flutter, SDK ou etapa de build. As seções históricas sobre Flutter abaixo não descrevem mais o deploy atual. O proxy e o backend continuam usando o mesmo contrato REST.
+
 - **Data:** 2026-11-19
 - **Branch de trabalho:** `feat-web-automation`
 - **Natureza deste commit:** handoff/WIP; não é uma versão pronta para deploy.
@@ -102,6 +104,7 @@ POST /api/runs/{id}/confirm
 POST /api/runs/{id}/cancel
 GET  /api/runs/{id}/events?after=SEQ
 GET  /api/runs/{id}/artifacts
+GET  /api/runs/{id}/captures/{machine}/{filename}
 ```
 
 Estados:
@@ -127,7 +130,7 @@ Resultado no backend:
 }
 ```
 
-Artefatos REST contêm somente `summary` e `results`; a raiz do repositório e os arquivos privados não são servidos estaticamente.
+Artefatos REST contêm `summary`, `results` e `captures`. Cada captura expõe somente metadados (`machine`, `name`, `size`, `url`); os bytes exigem o mesmo Bearer token no endpoint binário. A raiz do repositório, os diretórios privados das runs e as imagens não são servidos estaticamente.
 
 ## 5. Evidências locais deste handoff
 

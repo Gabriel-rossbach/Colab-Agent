@@ -253,7 +253,8 @@ class FleetController extends ChangeNotifier {
       return Future<void>.value();
     }
     if (run.plan == null || run.plan!.tasks.isEmpty) {
-      _actionError = 'Aguarde um plano explícito antes de confirmar a execução.';
+      _actionError =
+          'Aguarde um plano explícito antes de confirmar a execução.';
       _notify();
       return Future<void>.value();
     }
@@ -280,9 +281,8 @@ class FleetController extends ChangeNotifier {
     _notify();
 
     try {
-      final updated = confirm
-          ? await _api.confirmRun(id)
-          : await _api.cancelRun(id);
+      final updated =
+          confirm ? await _api.confirmRun(id) : await _api.cancelRun(id);
       if (!_authIsCurrent(auth)) return;
       _upsertRecent(updated);
       if (_selectionIsCurrent(id, selection, auth)) {
@@ -341,16 +341,14 @@ class FleetController extends ChangeNotifier {
         _notify();
       }
 
-      if (events.length < eventPageLimit ||
-          _lastEventSeq <= requestedAfter) {
+      if (events.length < eventPageLimit || _lastEventSeq <= requestedAfter) {
         return;
       }
     }
   }
 
   Future<void> _loadArtifacts(String id, int selection, int auth) async {
-    if (_artifactsAttempted ||
-        !_selectionIsCurrent(id, selection, auth)) {
+    if (_artifactsAttempted || !_selectionIsCurrent(id, selection, auth)) {
       return;
     }
     _artifactsAttempted = true;
@@ -378,10 +376,7 @@ class FleetController extends ChangeNotifier {
   }
 
   Future<void> _poll() async {
-    if (_pollInFlight ||
-        !_dashboardOpen ||
-        !_isAuthenticated ||
-        _disposed) {
+    if (_pollInFlight || !_dashboardOpen || !_isAuthenticated || _disposed) {
       return;
     }
     _pollInFlight = true;

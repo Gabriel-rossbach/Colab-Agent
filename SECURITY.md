@@ -40,7 +40,7 @@ Responderemos em até 48 horas e coordenaremos a divulgação.
 
 ### Painel Web
 - O backend exige Bearer token em todos os endpoints `/api`, exceto health
-- O token de acesso e a chave NVIDIA são segredos distintos; a chave NVIDIA não é enviada ao Flutter
+- O token de acesso e a chave NVIDIA são segredos distintos; a chave NVIDIA não é enviada ao JavaScript do painel
 - O proxy publica somente o frontend e `/api`; artefatos ficam fora do diretório web
 
 ### Tratamento de dados

@@ -42,6 +42,51 @@ O Colab Agent Fleet implementa uma **arquitetura de duas lanes** para pesquisa w
 - A fleet de CPU usa NVIDIA NIMs (rápido, saída estruturada, ferramenta web_search)
 - Otimização de custo: GPU só para o planejamento (segundos), CPUs para a execução paralela
 
+## Isolamento das CPUs e jornadas com estado
+
+Cada máquina de `cpu1` a `cpu5` é uma **VM Colab independente**. Não existe um ambiente de execução compartilhado entre elas:
+
+- Browser, abas e páginas abertas são diferentes.
+- Cookies, login, sessão, localStorage e CAPTCHA não passam de uma VM para outra.
+- Arquivos, downloads, processos, variáveis de ambiente e memória não são compartilhados.
+- Uma tarefa não lê o prompt nem o resultado de outra. A ordem entre CPUs não é garantida.
+- Mesmo na mesma CPU, não se deve presumir memória entre agentes; dependência de estado exige uma única tarefa.
+
+Por isso, o planner deve separar **trabalho independente**, não etapas de uma mesma jornada. Cadastro, login, checkout, formulário multipágina e download seguido de análise devem ser atômicos: todos os passos ficam em uma única tarefa e uma única CPU. Não se criam tarefas adicionais apenas para ocupar mais máquinas.
+
+### Exemplo inválido: cadastro dividido
+
+```text
+[cpu1] [tarefa1] Abrir o site e localizar a opção de cadastro.
+[cpu2] [tarefa1] Preencher e submeter o formulário.
+```
+
+A cpu2 recebe uma VM e um browser novos. Ela não recebe a página nem a sessão da cpu1; portanto, não pode continuar o fluxo.
+
+### Exemplo válido: cadastro atômico
+
+```text
+[cpu1] [tarefa1] Use browser para acessar https://exemplo.com, localizar o cadastro e concluir todas as etapas na mesma sessão. Use somente os dados fornecidos e traga evidência do resultado.
+```
+
+### Exemplo inválido: arquivo produzido em outra VM
+
+```text
+[cpu1] [tarefa1] Baixar um CSV.
+[cpu2] [tarefa1] Abrir o CSV baixado e calcular os totais.
+```
+
+A cpu2 não possui o arquivo da cpu1. Baixar e analisar devem ficar na mesma tarefa.
+
+### Exemplo válido de paralelismo
+
+```text
+[cpu1] [tarefa1] Use web_search para pesquisar preços do produto A. Traga em português.
+[cpu2] [tarefa1] Use web_search para pesquisar preços do produto B. Traga em português.
+```
+
+Essas pesquisas são independentes: nenhuma precisa do ambiente ou do resultado da outra.
+
 ## Modos de falha e mitigações
 
 | Falha | Detecção | Mitigação |

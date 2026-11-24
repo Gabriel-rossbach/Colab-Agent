@@ -1,6 +1,7 @@
 package com.colabfleet.model;
 
 import com.colabfleet.security.SensitiveDataRedactor;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -15,6 +16,8 @@ public final class Run {
     private final String id;
     private final String request;
     private final boolean browserEnabled;
+    private final boolean trembolona;
+    private final JsonNode localConfig;
     private final Path runDir;
     private final Instant createdAt;
     private final Deque<ObjectNode> events = new ArrayDeque<>();
@@ -27,9 +30,25 @@ public final class Run {
     private long sequence;
 
     public Run(String id, String request, boolean browserEnabled, Path runDir) {
+        this(id, request, browserEnabled, false, runDir);
+    }
+
+    public Run(String id, String request, boolean browserEnabled, boolean trembolona, Path runDir) {
+        this(id, request, browserEnabled, trembolona, null, runDir);
+    }
+
+    public Run(
+            String id,
+            String request,
+            boolean browserEnabled,
+            boolean trembolona,
+            JsonNode localConfig,
+            Path runDir) {
         this.id = id;
         this.request = request;
         this.browserEnabled = browserEnabled;
+        this.trembolona = trembolona;
+        this.localConfig = localConfig == null ? null : localConfig.deepCopy();
         this.runDir = runDir;
         this.createdAt = Instant.now();
         this.updatedAt = createdAt;
@@ -45,6 +64,14 @@ public final class Run {
 
     public boolean isBrowserEnabled() {
         return browserEnabled;
+    }
+
+    public boolean isTrembolona() {
+        return trembolona;
+    }
+
+    public JsonNode getLocalConfig() {
+        return localConfig == null ? null : localConfig.deepCopy();
     }
 
     public Path getRunDir() {
@@ -114,6 +141,8 @@ public final class Run {
                 id,
                 SensitiveDataRedactor.redact(request),
                 browserEnabled,
+                trembolona,
+                getLocalConfig(),
                 state,
                 plan,
                 state.isTerminal() ? result : null,

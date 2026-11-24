@@ -31,25 +31,34 @@ def _normalizar(texto: str) -> str:
     return re.sub(r"\s+", " ", texto.lower()).strip()
 
 
-def etiquetas_esperadas(total: int) -> list[tuple[int, int]]:
+def etiquetas_esperadas(total: int, executores: list[int] | None = None) -> list[tuple[int, int]]:
     """Etiquetas certas para N tarefas na ordem de execução."""
     if total <= 0:
         return []
+    disponiveis = executores or list(range(1, MAX_MAQUINAS + 1))
     if total == 1:
-        maquinas = 1
+        quantidade = 1
     elif total <= 4:
-        maquinas = 2
+        quantidade = 2
     else:
-        maquinas = -(-total // MAX_POR_MAQUINA)  # teto
-    base, sobra = divmod(total, maquinas)
-    tamanhos = [base + 1] * sobra + [base] * (maquinas - sobra)
-    return [(cpu, k) for cpu, tamanho in enumerate(tamanhos, start=1) for k in range(1, tamanho + 1)]
+        quantidade = -(-total // MAX_POR_MAQUINA)
+    quantidade = min(quantidade, len(disponiveis))
+    selecionadas = disponiveis[:quantidade]
+    base, sobra = divmod(total, quantidade)
+    tamanhos = [base + 1] * sobra + [base] * (quantidade - sobra)
+    return [
+        (cpu, k)
+        for cpu, tamanho in zip(selecionadas, tamanhos, strict=True)
+        for k in range(1, tamanho + 1)
+    ]
 
 
 def validar_plano_json(
     plan: dict[str, Any],
     request: str = "",
     browser_enabled: bool = True,
+    trembolona: bool = False,
+    local_executors: list[int] | None = None,
 ) -> tuple[bool, list[str]]:
     """
     Valida um fleet plan JSON.
@@ -70,11 +79,17 @@ def validar_plano_json(
         return False, erros
 
     total = len(tasks)
+    executores_locais = local_executors or [1, 2]
     if total == 0:
         erros.append("plan vazio: nenhuma tarefa")
         return False, erros
     if total > MAX_TAREFAS:
         erros.append(f"máximo {MAX_TAREFAS} tarefas; recebido {total}")
+    if trembolona and total > len(executores_locais) * MAX_POR_MAQUINA:
+        erros.append(
+            f"no modo IA LOCAL o máximo é {len(executores_locais) * MAX_POR_MAQUINA} tarefas "
+            f"({len(executores_locais)} executores × 2); recebido {total}"
+        )
 
     # Validar cada tarefa
     recebidas = []
@@ -93,6 +108,12 @@ def validar_plano_json(
         if type(cpu) is not int or not 1 <= cpu <= MAX_MAQUINAS:
             erros.append(f"{_rotulo(cpu, task_num)}: cpu{cpu} não existe; use só de cpu1 a cpu{MAX_MAQUINAS}")
             continue
+        if trembolona and cpu not in executores_locais:
+            permitidas = ", ".join(f"cpu{numero}" for numero in executores_locais)
+            erros.append(
+                f"{_rotulo(cpu, task_num)}: fora dos executores IA LOCAL configurados: {permitidas}"
+            )
+            continue
         if type(task_num) is not int or not 1 <= task_num <= MAX_POR_MAQUINA:
             erros.append(
                 f"{_rotulo(cpu, task_num)}: a numeração recomeça em 1 em cada máquina; "
@@ -101,8 +122,12 @@ def validar_plano_json(
             continue
         if len(prompt) < MIN_CARACTERES:
             erros.append(f"{_rotulo(cpu, task_num)}: prompt curto demais ({len(prompt)} < {MIN_CARACTERES})")
-        # Tarefas de browser usam browser tool, não web_search
-        is_browser = any(kw in prompt.lower() for kw in ("browser", "navegador", "chromium", "playwright", "screenshot", "login", "formulário", "clicar", "clique"))
+        # "formulário" pode ser apenas o assunto de uma pesquisa web. Só ações
+        # de interação ou uma menção explícita ao browser exigem a browser tool.
+        is_browser = any(kw in prompt.lower() for kw in (
+            "browser", "navegador", "chromium", "playwright", "screenshot",
+            "login", "clicar", "clique", "preencher", "preenchimento", "submeter",
+        ))
         if "web_search" not in prompt.lower() and not is_browser:
             erros.append(f"{_rotulo(cpu, task_num)}: o prompt não manda usar web_search nem browser")
         if is_browser and not browser_enabled:
@@ -122,9 +147,9 @@ def validar_plano_json(
             erros.append(f"{_rotulo(cpu, k)} aparece mais de uma vez")
         vistos.add((cpu, k))
 
-    # Etiquetas esperadas para este total
-    if total <= MAX_TAREFAS:
-        esperadas = etiquetas_esperadas(total)
+    # Etiquetas esperadas para este total; acima da capacidade já há erro específico.
+    if total <= MAX_TAREFAS and not (trembolona and total > len(executores_locais) * MAX_POR_MAQUINA):
+        esperadas = etiquetas_esperadas(total, executores_locais if trembolona else None)
         if sorted(vistos) != sorted(esperadas):
             certas = ", ".join(_rotulo(c, k) for c, k in esperadas)
             erros.append(f"as etiquetas não batem com {total} tarefas. Use exatamente estas: {certas}")

@@ -139,7 +139,7 @@ jobs:
         uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - name: Instalar dependências
-        run: pip install -e . pytest textual colab-cli
+        run: pip install -e . pytest textual google-colab-cli
       - name: Gerar plano
         env:
           MODELO_PLANEJADOR: gpt-oss:20b

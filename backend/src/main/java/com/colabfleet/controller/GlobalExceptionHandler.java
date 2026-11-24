@@ -1,6 +1,7 @@
 package com.colabfleet.controller;
 
 import com.colabfleet.exception.ArtifactAccessException;
+import com.colabfleet.exception.CaptureNotFoundException;
 import com.colabfleet.exception.RunConflictException;
 import com.colabfleet.exception.RunInfrastructureException;
 import com.colabfleet.exception.RunNotFoundException;
@@ -20,8 +21,8 @@ public class GlobalExceptionHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    @ExceptionHandler(RunNotFoundException.class)
-    public ResponseEntity<Map<String, String>> notFound(RunNotFoundException exception) {
+    @ExceptionHandler({RunNotFoundException.class, CaptureNotFoundException.class})
+    public ResponseEntity<Map<String, String>> notFound(RuntimeException exception) {
         return error(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 

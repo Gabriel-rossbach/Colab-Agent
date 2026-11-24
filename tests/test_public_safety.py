@@ -72,6 +72,21 @@ class TestRedactText:
         assert value not in safe
         assert REDACTED in safe
 
+    @pytest.mark.parametrize(
+        ("address", "expected"),
+        [
+            ("10." + "20.30.40", "10.***.***.***"),
+            ("172." + "16.20.30", "172.***.***.***"),
+            ("192.168." + "20.30", "192.168.***.***"),
+        ],
+    )
+    def test_all_rfc1918_ranges_are_redacted(self, address, expected):
+        assert redact_text(address) == expected
+
+    def test_single_label_internal_url_is_removed(self):
+        internal = "https://" + "inventory" + "/private"
+        assert redact_text(internal) == "https://" + REDACTED
+
     def test_public_ipv4_is_preserved(self):
         assert redact_text("8.8.8.8") == "8.8.8.8"
 
@@ -188,9 +203,10 @@ class TestScan:
         (tmp_path / ".env.example").write_text("API_KEY=changeme\n", encoding="utf-8")
         assert scan_path(tmp_path) == []
 
-    def test_explicit_env_is_never_scanned(self, tmp_path, capsys):
+    @pytest.mark.parametrize("name", [".env", ".env.local", ".env.production"])
+    def test_explicit_env_is_never_scanned(self, tmp_path, capsys, name):
         secret = self._strong_value()
-        env = tmp_path / ".env"
+        env = tmp_path / name
         env.write_text(f"API_KEY={secret}\n", encoding="utf-8")
 
         assert main(["--scan", str(env)]) == 2
@@ -234,6 +250,41 @@ class TestScan:
         for hidden in (local_path, "service.internal", "id-notebook-123", private_ip, session_id, flag_value):
             assert hidden not in output
 
+    def test_scan_detects_all_rfc1918_ranges(self, tmp_path):
+        addresses = ["10." + "20.30.40", "172." + "16.20.30", "192.168." + "20.30"]
+        artifact = tmp_path / "networks.txt"
+        artifact.write_text("\n".join(addresses) + "\n", encoding="utf-8")
+
+        findings = scan_path(tmp_path)
+        assert [(item.line, item.kind) for item in findings] == [
+            (1, "private-ip"),
+            (2, "private-ip"),
+            (3, "private-ip"),
+        ]
+
+    def test_scan_detects_single_label_internal_url(self, tmp_path):
+        internal = "https://" + "inventory" + "/private"
+        artifact = tmp_path / "internal.txt"
+        artifact.write_text(internal + "\n", encoding="utf-8")
+
+        findings = scan_path(tmp_path)
+        assert [(item.path, item.line, item.kind) for item in findings] == [
+            ("internal.txt", 1, "private-url")
+        ]
+
+    def test_scan_only_excludes_exact_single_label_placeholder(self, tmp_path):
+        placeholder = "http://" + "backend" + ":8080"
+        example = tmp_path / "example.conf"
+        example.write_text(f"proxy_pass {placeholder};\n", encoding="utf-8")
+        assert scan_path(tmp_path) == []
+        assert redact_text(placeholder) == "http://" + REDACTED
+
+        example.write_text(placeholder + "/private\n", encoding="utf-8")
+        findings = scan_path(tmp_path)
+        assert [(item.path, item.kind) for item in findings] == [
+            ("example.conf", "private-url")
+        ]
+
     def test_scan_detects_private_key_text(self, tmp_path):
         marker = "-----BEGIN " + "PRIVATE KEY-----"
         key_file = tmp_path / "id_rsa"
@@ -249,6 +300,8 @@ class TestScan:
             "dist",
             "target",
             "node_modules",
+            ".dart_tool",
+            ".runtime",
             "__pycache__",
             "package.egg-info",
         ):
@@ -256,6 +309,17 @@ class TestScan:
             target.mkdir()
             (target / "leak.txt").write_text(f"API_KEY={secret}\n", encoding="utf-8")
         assert scan_path(tmp_path) == []
+
+    def test_excluded_ancestor_outside_root_does_not_hide_findings(self, tmp_path):
+        root = tmp_path / "cache" / "selected-root"
+        root.mkdir(parents=True)
+        secret = self._strong_value()
+        (root / "leak.txt").write_text(f"API_KEY={secret}\n", encoding="utf-8")
+
+        findings = scan_path(root)
+        assert [(item.path, item.kind) for item in findings] == [
+            ("leak.txt", "sensitive-assignment")
+        ]
 
     def test_placeholders_and_loopback_do_not_make_scan_findings(self, tmp_path):
         (tmp_path / "example.txt").write_text(

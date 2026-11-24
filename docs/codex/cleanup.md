@@ -91,7 +91,7 @@ df -h ~
 
 ```bash
 # Semanal: parar sessões órfãs, atualizar deps
-0 3 * * 0 /home/apolo/ia/stop_all.py && pip install -U textual colab-cli
+0 3 * * 0 /home/seu-nome/ia/stop_all.py && pip install -U textual colab-cli
 ```
 
 ## Solução de problemas de limpeza

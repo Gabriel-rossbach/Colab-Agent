@@ -106,11 +106,34 @@ Se o objetivo principal for pesquisa profunda em máquina única, use um loop de
 - Sem nomes inventados, sem ângulos extras (segurança, navegação etc.) a menos que o usuário peça
 - O plano deve passar em `validar_plano()` antes de qualquer máquina iniciar
 
+### Isolamento e atomicidade
+
+- Cada CPU é uma VM separada: browser, sessão, cookies, arquivos, processos e resultados não são compartilhados.
+- Tarefas são autocontidas e não têm ordem garantida entre CPUs.
+- Cadastro, login, checkout, formulário multipágina e qualquer fluxo com estado devem ficar inteiros em uma única tarefa/CPU.
+- Não dividir "localizar" e "preencher/submeter" entre máquinas. Incluir toda a jornada no mesmo prompt.
+- Não criar tarefas só para usar mais CPUs; paralelizar somente objetivos independentes.
+- Exemplos completos estão em `references/fleet-architecture.md` e `references/plan-spec.md`.
+
+### Modo IA LOCAL no painel
+
+- O botão IA LOCAL envia `localConfig` com modelos, planner e executores; a confirmação humana continua obrigatória. `trembolona` permanece só como campo interno de compatibilidade.
+- Padrão: planner cpu3/L4 com `gpt-oss:20b`; agentes cpu1/T4 e cpu2/T4 com `qwen3.5:4b`.
+- Modelos, funções e recursos são configuráveis em cpu1–cpu6. Exija um planner, ao menos um agente e máquinas diferentes.
+- Limites por run: 2 T4, 2 L4 e 3 TPU V6E1, somando planner e agentes. TPU é provisionada com `--tpu V6E1`; Ollama usa a CPU do host em TPU.
+- O backend Java encaminha `--local-config` como JSON ao worker nos comandos `plan` e `execute`; `local_config.py` valida tudo antes do provisionamento.
+- O plano aceita somente os executores configurados, mesmo não contíguos, com até duas tarefas por executor. O planner nunca recebe tarefas.
+- O painel usa uma única grade dinâmica de consoles; a grade normal fica oculta durante IA LOCAL.
+- Use `contextTokens`/`params.num_ctx` e `OLLAMA_CONTEXT_LENGTH` alinhados em 16384 nas T4. Desabilite `memory-core` e limite `tools.allow`.
+- Antes de iniciar e ao limpar, mate também `llama-server`, não só `ollama serve`: filhos órfãos de tentativas anteriores permanecem na VRAM e causam OOM mesmo com contexto menor.
+- No Ubuntu, o provisionamento instala `zstd` via `apt-get` antes de extrair o Ollama; esse pacote é obrigatório para o arquivo `.tar.zst` do instalador oficial.
+- No modo desativado, os executores continuam usando NVIDIA e não instalam/iniciam Ollama.
+- Testes com mock validam interface e propagação do flag, não uma execução real de GPU/Ollama.
+
 ### Regras de execução
 
-- Cada máquina de CPU roda setup idêntico: OpenClaw + NVIDIA NIMs + plugin web_search
-- Agentes rodam via `openclaw agent exec` com `--local-model-lean` pela velocidade
-- Com browser, o gateway local inicia em loopback; sem browser, o agente usa `openclaw agent exec` diretamente
+- No modo normal, cada executor usa OpenClaw + NVIDIA NIMs + plugin web_search. Em IA LOCAL, cada executor usa o modelo Ollama configurado na run, sem `NVIDIA_API_KEY`.
+- Em IA LOCAL, o gateway em loopback é obrigatório também sem browser para executar o plugin `web_search`; o agente usa `openclaw agent --json`. No modo normal sem browser, o agente continua com `openclaw agent exec` direto.
 - Resultados capturados como JSONL; cada tarefa retorna evidência estruturada
 - Problemas de lock no SQLite são mitigados espaçando os disparos (pipeline: escalonamento de 60s)
 

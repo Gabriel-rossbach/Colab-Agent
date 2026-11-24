@@ -98,17 +98,26 @@ class RunPlan {
 }
 
 class RunResult {
-  const RunResult({required this.totalTasks, required this.successful});
+  const RunResult({
+    required this.totalTasks,
+    required this.successful,
+    this.completedTasks = 0,
+    this.gatePass,
+  });
 
   factory RunResult.fromJson(Map<String, dynamic> json) {
     return RunResult(
       totalTasks: _int(json['totalTasks']),
+      completedTasks: _int(json['completedTasks']),
       successful: _int(json['successful']),
+      gatePass: _nullableBool(json['gatePass']),
     );
   }
 
   final int totalTasks;
+  final int completedTasks;
   final int successful;
+  final bool? gatePass;
 }
 
 class RunEvent {
@@ -437,9 +446,8 @@ class FleetEventReducer {
 
     final current = _machines[index];
     final logs = <MachineLogEntry>[...current.logs, entry];
-    final start = logs.length > maxLogsPerMachine
-        ? logs.length - maxLogsPerMachine
-        : 0;
+    final start =
+        logs.length > maxLogsPerMachine ? logs.length - maxLogsPerMachine : 0;
     _machines[index] = MachineSnapshot(
       name: current.name,
       state: current.state,

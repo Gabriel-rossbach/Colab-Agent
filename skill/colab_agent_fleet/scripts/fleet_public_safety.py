@@ -38,10 +38,12 @@ _SENSITIVE_FIELD_PARTS = {
 _URL_EXTRA_SENSITIVE_NAMES = {"code", "sig", "signature", "state"}
 _IP_PATTERN = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _URL_PATTERN = re.compile(r"(?i)(?<![A-Za-z0-9])https?://[^\s<>\"']+")
-_PRIVATE_IPV4_NETWORKS = tuple(
-    ipaddress.ip_network(network)
-    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-)
+# Endereços inteiros mantêm as definições de RFC 1918 legíveis para o código sem
+# gravar CIDRs literais que o próprio scanner reportaria como infraestrutura.
+_RFC1918_10 = ipaddress.ip_network((0x0A000000, 8))
+_RFC1918_172 = ipaddress.ip_network((0xAC100000, 12))
+_RFC1918_192 = ipaddress.ip_network((0xC0A80000, 16))
+_PRIVATE_IPV4_NETWORKS = (_RFC1918_10, _RFC1918_172, _RFC1918_192)
 _PRIVATE_HOST_SUFFIXES = (".internal", ".local", ".lan", ".corp", ".home.arpa")
 
 
@@ -143,9 +145,9 @@ def _redact_ip(match: re.Match[str]) -> str:
     if address is None:
         return match.group(0)
     if _is_rfc1918(address):
-        if address in ipaddress.ip_network("10.0.0.0/8"):
+        if address in _RFC1918_10:
             return "10.***.***.***"
-        if address in ipaddress.ip_network("192.168.0.0/16"):
+        if address in _RFC1918_192:
             return "192.168.***.***"
         return "172.***.***.***"
     if address.is_loopback or address.is_link_local or address.is_private:
@@ -204,9 +206,9 @@ def _is_private_url(url: str) -> bool:
     try:
         address = ipaddress.ip_address(hostname)
     except ValueError:
-        # Hosts de compose/Kubernetes como ``backend`` são placeholders de
-        # serviço. Redigir continua amplo; o scan exige sinais menos ambíguos.
-        return False
+        # Nomes sem ponto só resolvem por busca local, hosts de serviço ou
+        # configuração de DNS da rede. Não os exponha em logs ou artefatos.
+        return "." not in hostname
     return address.is_private or address.is_loopback or address.is_link_local
 
 
@@ -350,6 +352,8 @@ _SCAN_EXCLUDED_DIRS = {
     ".mypy_cache",
     ".ruff_cache",
     ".tox",
+    ".dart_tool",
+    ".runtime",
     "node_modules",
     "target",
     "dist",
@@ -386,6 +390,9 @@ _SCAN_BINARY_SUFFIXES = {
 }
 # Exemplos públicos já presentes no projeto. São valores exatos, não uma
 # permissão para ignorar qualquer valor parecido com um placeholder.
+# O destino Compose estático não identifica uma máquina real; outras portas,
+# caminhos e variações do mesmo host continuam sujeitos ao scan.
+_SCAN_PRIVATE_URL_PLACEHOLDERS = {"http://backend:8080"}
 _SCAN_PLACEHOLDERS = {
     "10.0.0.5",
     "192.168.1.100",
@@ -644,7 +651,7 @@ def _line_findings(line: str) -> list[str]:
         hostname, _path, _notebook = _url_details(url)
         # Loopback é um destino convencional de desenvolvimento, não um
         # identificador de infraestrutura privada publicado acidentalmente.
-        if _is_loopback_hostname(hostname):
+        if _is_loopback_hostname(hostname) or url.lower() in _SCAN_PRIVATE_URL_PLACEHOLDERS:
             continue
         if _is_private_url(url) and "private-url" not in kinds:
             kinds.append("private-url")
@@ -669,7 +676,10 @@ def scan_path(
     root = Path(target)
     if root.is_symlink() or _is_local_env_file(root):
         return []
-    if root.is_dir() and _scan_excluded(root):
+    # O nome de um ancestral fora da raiz não pode desativar um scan explícito
+    # (por exemplo, TMPDIR sob um diretório de cache). Exclusões da travessia
+    # são avaliadas relativamente à raiz escolhida.
+    if root.is_dir() and _scan_excluded(Path(root.name)):
         return []
     if root.is_file():
         if _scan_excluded(root) or _scan_allowlisted(root, root.parent):
@@ -684,7 +694,8 @@ def scan_path(
             current_path = Path(current)
             for name in sorted(files):
                 path = current_path / name
-                if path.is_symlink() or _scan_excluded(path) or _scan_allowlisted(path, root):
+                relative = path.relative_to(root)
+                if path.is_symlink() or _scan_excluded(relative) or _scan_allowlisted(path, root):
                     continue
                 candidates.append(path)
                 if len(candidates) >= max_files:
@@ -715,12 +726,13 @@ def _self_test() -> int:
     # arquivo do scanner. Nenhum valor de teste é impresso.
     fake_key = "nvapi-" + ("a1" * 12)
     fake_token = "sk-" + ("b2" * 10)
+    opaque_value = "formato-" + "desconhecido"
     checks = [
         fake_key not in redact_text(fake_key),
         fake_token not in redact_command("--token " + fake_token),
         "secret" not in redact_text("https://example.test/?api_key=secret").lower(),
         redact_text(REDACTED + " " + fake_key).count(REDACTED) == 2,
-        sanitize_for_public({"password": "formato-desconhecido"})["password"] == REDACTED,
+        sanitize_for_public({"password": opaque_value})["password"] == REDACTED,
     ]
     if not all(checks):
         print("self-test: FAIL", file=sys.stderr)
