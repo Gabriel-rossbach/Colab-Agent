@@ -1,0 +1,28 @@
+[Unit]
+Description=Colab Agent Fleet Backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=seu-nome
+Group=seu-nome
+WorkingDirectory=/home/seu-nome/Colab-Agent
+EnvironmentFile=/home/seu-nome/Colab-Agent/.env
+Environment=HOME=/home/seu-nome
+Environment=PATH=/home/seu-nome/Colab-Agent/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_REPO_ROOT=/home/seu-nome/Colab-Agent
+Environment=FLEET_PYTHON_BIN=/home/seu-nome/Colab-Agent/.venv/bin/python
+Environment=FLEET_RUNS_DIR=/home/seu-nome/Colab-Agent/.runtime/runs
+Environment=SERVER_ADDRESS=127.0.0.1
+Environment=SERVER_PORT=8080
+ExecStart=/usr/bin/java -jar /home/seu-nome/Colab-Agent/backend/target/fleet-backend-0.0.1-SNAPSHOT.jar
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

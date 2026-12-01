@@ -1,0 +1,73 @@
+# OpenClaw agent config for Colab Agent Fleet execution lane
+# Used by: openclaw agent exec --config agents/openai.yaml ...
+
+# ============================================================
+# IA LOCAL — configuração padrão; o painel pode customizar por run
+# ============================================================
+# Quando true e sem localConfig:
+#   - Planner: cpu3/L4 com o mesmo Ollama + gpt-oss do planner normal
+#   - Executores: cpu1 e cpu2, ambos T4, com Ollama + Qwen3.5:4b
+#   - O painel também permite 2 T4, 2 L4 e 3 TPU V6E1 por run
+#   - NÃO usa NVIDIA_API_KEY nos executores
+# Quando false:
+#   - Comportamento original: NVIDIA Nemotron via API
+#   - NÃO baixa modelo local, NÃO executa IA local no agente
+trembolona: false
+
+# Configuração do modelo local (usado quando trembolona: true)
+local_model:
+  provider: "ollama"
+  model_id: "qwen3.5:4b"
+  base_url: "http://127.0.0.1:11434/v1"
+  api: "openai-completions"  # necessário no OpenClaw 2026.11.6; não usar api: ollama
+  context_window: 16384
+  context_tokens: 16384  # 32k causa OOM; 8k não comporta o gateway + ferramentas
+  num_ctx: 16384
+  max_tokens: 4096
+  # GPU assignment por máquina (quando trembolona: true)
+  gpu_assignment:
+    cpu1: "t4"  # executor
+    cpu2: "t4"  # executor; limite total: 2 T4s
+    cpu3: "l4"  # planner gpt-oss; nunca executa tarefas
+
+# Modelo original (NVIDIA API) — usado quando trembolona: false
+model: "nvidia/nemotron-3.5-lightning-30b-a3b"
+provider: "nvidia"
+temperature: 0.2
+max_tokens: 4096
+
+# Tool configuration
+tools:
+  - name: "web_search"
+    description: "Search the web via DuckDuckGo and return structured results"
+    # Plugin provides this tool; no extra config needed
+
+# Execution settings
+execution:
+  mode: "local"          # embedded agent (fast, no gateway round-trip for tools)
+  lean: true             # --local-model-lean reduced tool surface
+  timeout_seconds: 1800  # 30 min per task
+
+# Provider auth (set via env at runtime)
+# NVIDIA_API_KEY injected via: echo $NVIDIA_API_KEY | openclaw models auth paste-api-key --provider nvidia
+# Quando trembolona: true, NÃO definir NVIDIA_API_KEY
+
+# Logging
+log_level: "info"
+
+# Automation / Debug mode
+# When enabled: skips TUI, uses mock_prompt below, runs in terminal with full logs
+automation:
+  enabled: false
+  mock_prompt: "Use browser para navegar até https://example.com, tire um snapshot da página, faça um screenshot e descreva em português o que você vê na tela."
+  timeout_minutes: 120  # máximo 2 horas para debug
+
+# Browser tool (Chromium/Playwright) nos executores
+# Se true: instala Chromium e habilita browser tool (login, screenshots, JS, cliques)
+# Se false: usa apenas web_search (DuckDuckGo) — mais leve
+browser:
+  enabled: true
+  # Quando usar browser vs web_search:
+  # - web_search: fatos públicos, múltiplas fontes, rápido
+  # - browser: login, formulários, JS pesado, screenshots, cliques
+  profile: "full"  # tool profile do OpenClaw

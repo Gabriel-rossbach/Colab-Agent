@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101418">
+  <meta name="description" content="Painel de acompanhamento e controle da Colab Agent Fleet.">
+  <title>Colab Agent Fleet</title>
+  <link rel="stylesheet" href="styles.css?v=20261201-panel">
+  <script src="app.js?v=20261201-panel" defer></script>
+</head>
+<body>
+  <main id="login-view" class="login-shell">
+    <form id="login-form" class="card login-card">
+      <div class="brand-mark">CAF</div>
+      <h1>Colab Agent Fleet</h1>
+      <p>Informe o Bearer token configurado no servidor. Ele fica somente na memória desta aba.</p>
+      <label for="token">Token de acesso</label>
+      <input id="token" type="password" autocomplete="off" required>
+      <p id="login-error" class="message error" role="alert" hidden></p>
+      <button id="login-button" class="primary" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <div id="dashboard-view" hidden>
+    <header class="topbar">
+      <strong>Colab Agent Fleet</strong>
+      <div class="topbar-actions">
+        <button id="trembolona-toggle" class="trembolona-toggle" type="button" aria-pressed="false">
+          🧠 IA LOCAL <span>DESATIVADA</span>
+        </button>
+        <button id="refresh-button" type="button">Atualizar</button>
+        <button id="logout-button" type="button">Sair</button>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <section class="card">
+        <h2>Nova missão</h2>
+        <p class="muted">Primeiro o planner gera o plano. Nenhuma tarefa executa sem sua confirmação.</p>
+        <div id="trembolona-status" class="trembolona-banner" hidden>
+          <strong>🧠 IA LOCAL ATIVA</strong>
+          <span>Configure os modelos Ollama e quais máquinas serão planner ou agentes. Nenhuma API NVIDIA é usada.</span>
+          <details id="local-config-panel" class="local-config-panel" open>
+            <summary>Configurar IA LOCAL</summary>
+            <div class="config-grid">
+              <label for="local-agent-model">Modelo dos agentes
+                <input id="local-agent-model" value="qwen3.5:4b" maxlength="130" spellcheck="false">
+              </label>
+              <label for="local-planner-model">Modelo do planner
+                <input id="local-planner-model" value="gpt-oss:20b" maxlength="130" spellcheck="false">
+              </label>
+            </div>
+            <div class="table-scroll">
+              <table class="machine-config-table">
+                <thead><tr><th>Máquina</th><th>Função</th><th>Recurso</th></tr></thead>
+                <tbody>
+                  <tr><td>cpu1</td><td><select id="local-cpu1-role" class="local-role" data-machine="cpu1"><option value="executor" selected>Agente</option><option value="planner">Planner</option><option value="off">Não usar</option></select></td><td><select id="local-cpu1-resource" data-machine="cpu1" class="local-resource"><option value="t4" selected>T4</option><option value="l4">L4</option><option value="v6e1">TPU V6E1</option></select></td></tr>
+                  <tr><td>cpu2</td><td><select id="local-cpu2-role" class="local-role" data-machine="cpu2"><option value="executor" selected>Agente</option><option value="planner">Planner</option><option value="off">Não usar</option></select></td><td><select id="local-cpu2-resource" data-machine="cpu2" class="local-resource"><option value="t4" selected>T4</option><option value="l4">L4</option><option value="v6e1">TPU V6E1</option></select></td></tr>
+                  <tr><td>cpu3</td><td><select id="local-cpu3-role" class="local-role" data-machine="cpu3"><option value="executor">Agente</option><option value="planner" selected>Planner</option><option value="off">Não usar</option></select></td><td><select id="local-cpu3-resource" data-machine="cpu3" class="local-resource"><option value="t4">T4</option><option value="l4" selected>L4</option><option value="v6e1">TPU V6E1</option></select></td></tr>
+                  <tr><td>cpu4</td><td><select id="local-cpu4-role" class="local-role" data-machine="cpu4"><option value="executor">Agente</option><option value="planner">Planner</option><option value="off" selected>Não usar</option></select></td><td><select id="local-cpu4-resource" data-machine="cpu4" class="local-resource"><option value="t4">T4</option><option value="l4">L4</option><option value="v6e1" selected>TPU V6E1</option></select></td></tr>
+                  <tr><td>cpu5</td><td><select id="local-cpu5-role" class="local-role" data-machine="cpu5"><option value="executor">Agente</option><option value="planner">Planner</option><option value="off" selected>Não usar</option></select></td><td><select id="local-cpu5-resource" data-machine="cpu5" class="local-resource"><option value="t4">T4</option><option value="l4">L4</option><option value="v6e1" selected>TPU V6E1</option></select></td></tr>
+                  <tr><td>cpu6</td><td><select id="local-cpu6-role" class="local-role" data-machine="cpu6"><option value="executor">Agente</option><option value="planner">Planner</option><option value="off" selected>Não usar</option></select></td><td><select id="local-cpu6-resource" data-machine="cpu6" class="local-resource"><option value="t4">T4</option><option value="l4">L4</option><option value="v6e1" selected>TPU V6E1</option></select></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="muted">Limites por run: 2 T4, 2 L4 e 3 TPU V6E1, somando planner e agentes. Ollama usa a CPU do host em TPU.</p>
+            <p id="local-config-error" class="message error" role="alert" hidden></p>
+          </details>
+        </div>
+        <form id="mission-form">
+          <label for="mission">Objetivo</label>
+          <textarea id="mission" rows="4" maxlength="10000" required placeholder="Descreva a pesquisa ou automação..."></textarea>
+          <label class="check-row">
+            <input id="browser-enabled" type="checkbox">
+            Permitir browser nas tarefas (ações externas podem ser irreversíveis)
+          </label>
+          <button id="create-button" class="primary" type="submit">Gerar plano</button>
+        </form>
+      </section>
+
+      <div id="action-error" class="message error" role="alert" hidden></div>
+      <div id="poll-error" class="message error" role="alert" hidden>
+        <span></span>
+        <button id="poll-retry" type="button">Tentar novamente</button>
+      </div>
+
+      <section class="card">
+        <div class="section-heading">
+          <h2>Runs recentes</h2>
+          <span id="loading" class="muted" hidden>Carregando...</span>
+        </div>
+        <select id="runs-select" aria-label="Selecionar run" disabled>
+          <option value="">Nenhuma run neste processo do backend</option>
+        </select>
+      </section>
+
+      <section id="run-section" class="card" hidden>
+        <div class="section-heading wrap">
+          <div>
+            <span id="run-state" class="badge"></span>
+            <span id="run-mode" class="badge mode-badge" hidden></span>
+            <code id="run-id"></code>
+          </div>
+          <div class="actions">
+            <button id="confirm-button" class="primary" type="button" hidden>Confirmar e executar</button>
+            <button id="cancel-button" class="danger" type="button" hidden>Cancelar run</button>
+          </div>
+        </div>
+        <p id="run-request" class="run-request"></p>
+        <p id="run-result" class="message" hidden></p>
+        <p id="run-error" class="message error" hidden></p>
+        <h3>Plano</h3>
+        <div id="plan-content" class="plan"></div>
+        <div id="run-captures" class="run-captures" hidden>
+          <div class="section-heading wrap">
+            <div>
+              <h3>Capturas do browser</h3>
+              <p class="muted">Imagens novas baixadas das CPUs ao final desta execução.</p>
+            </div>
+            <span id="captures-count" class="muted"></span>
+          </div>
+          <p id="captures-empty" class="muted" hidden>Nenhuma imagem nova foi gerada nesta run.</p>
+          <p id="captures-error" class="message error" role="alert" hidden></p>
+          <div id="browser-captures" class="browser-captures"></div>
+        </div>
+      </section>
+
+      <section id="trembolona-logs-section" hidden>
+        <div class="section-heading wrap">
+          <div>
+            <h2>🧠 IA LOCAL · consoles ao vivo</h2>
+            <p id="local-run-summary" class="muted">Uma única tela para cada máquina configurada.</p>
+          </div>
+          <span class="badge local-badge">OLLAMA</span>
+        </div>
+        <div id="trembolona-grid" class="trembolona-grid"></div>
+      </section>
+
+      <section id="machines-section">
+        <div class="section-heading">
+          <div>
+            <h2>Máquinas</h2>
+            <p class="muted">Modo padrão: cpu6 planeja e cpu1–cpu5 executam após confirmação.</p>
+          </div>
+        </div>
+        <div id="machines-grid" class="machines-grid"></div>
+      </section>
+
+      <section id="general-logs-section" class="card" hidden>
+        <h2>Logs gerais</h2>
+        <div id="general-logs" class="log-box"></div>
+      </section>
+
+      <section id="artifacts-section" class="card" hidden>
+        <div class="section-heading">
+          <h2>Resultados e artefatos</h2>
+          <button id="artifacts-retry" type="button" hidden>Tentar novamente</button>
+        </div>
+        <p id="artifacts-error" class="message error" hidden></p>
+        <pre id="artifacts-summary" class="summary"></pre>
+        <div id="artifacts-results"></div>
+      </section>
+
+    </main>
+  </div>
+</body>
+</html>

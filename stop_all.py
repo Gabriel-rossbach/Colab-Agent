@@ -1,6 +1,7 @@
 import asyncio
 import re
 
+
 async def parar_maquina(maquina: str):
     """Envia o comando de desligamento para uma máquina específica."""
     print(f"[*] Enviando sinal de parada para a '{maquina}'...")
@@ -36,7 +37,7 @@ async def main():
     encontrados = re.findall(r'\[(.*?)\]', saida)
     
     # 3. Filtra a tag '[colab]' do sistema e remove possíveis duplicatas
-    maquinas_ativas = list(set([m for m in encontrados if m.lower() != 'colab']))
+    maquinas_ativas = list({m for m in encontrados if m.lower() != 'colab'})
     
     if not maquinas_ativas:
         print("\n✅ Nenhuma sessão ativa encontrada. (Tudo limpo!)")
