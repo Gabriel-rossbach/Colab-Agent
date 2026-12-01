@@ -8,7 +8,6 @@ import os
 
 import pytest
 
-
 requires_integration = pytest.mark.skipif(
     os.getenv("FLEET_RUN_INTEGRATION") != "1",
     reason="integração desligada; defina FLEET_RUN_INTEGRATION=1 para opt-in",

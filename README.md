@@ -65,12 +65,20 @@ rsync -a colab-agent-fleet/skill/colab_agent_fleet/ "$CODEX_HOME/skills/colab-ag
 ### 2. Configurar o ambiente
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+
 cp .env.example .env
+chmod 600 .env
 # Edite o .env com suas chaves:
-# NVIDIA_API_KEY=nvapi-xxx
+# NVIDIA_API_KEY=nvapi-xxx  # somente para execução com NVIDIA
 # MODELO_PLANEJADOR=gpt-oss:20b
 # MAQUINAS=cpu1,cpu2,cpu3,cpu4,cpu5
 ```
+
+O pacote `google-colab-cli` 0.8+ exige Python 3.12+. Não instale o pacote não relacionado `colab-cli`.
 
 ### 3. Criar as sessões Colab
 
@@ -86,30 +94,30 @@ colab new -s cpu6 --gpu t4
 
 **Interativo (Dashboard TUI):**
 ```bash
-python3 -m colab_agent_fleet.dashboard
+python3 dashboard.py
 # Digite o pedido → revise o plano → digite "continuar" → acompanhe a fleet rodar
 ```
 
 **Headless (CI/Automação):**
 ```bash
 # Gerar plano
-python3 -m colab_agent_fleet.scripts.init_fleet_plan.py \
+colab-fleet-plan \
   --out /tmp/plan.json \
   --request "pesquise 5 plugins de navegação para OpenClaw"
 
 # Validar plano
-python3 -m colab_agent_fleet.scripts.validate_fleet_plan.py \
+colab-fleet-validate \
   --plan /tmp/plan.json \
   --request "pesquise 5 plugins de navegação para OpenClaw"
 
 # Executar a fleet
-python3 -m colab_agent_fleet.scripts.run_fleet.py \
+colab-fleet-run \
   --plan /tmp/plan.json \
   --out /tmp/run \
   --auto-confirm
 
 # Renderizar relatório
-python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
+colab-fleet-summary \
   --results /tmp/run.jsonl \
   --gates /tmp/run_gates.json \
   --request "pesquise 5 plugins de navegação para OpenClaw" \
@@ -118,10 +126,12 @@ python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
 
 ## Requisitos
 
-- Python 3.11+
+- Python 3.12+ (exigido pela CLI Colab 0.8+)
+- Java 21 para desenvolver/testar o backend; Node.js apenas para validar a sintaxe do painel
+- Docker com Compose v2 para a implantação em containers
 - CLI `colab` autenticada (`pip install google-colab-cli && colab login`)
-- Chave de API da NVIDIA para o Nemotron (obtenha em https://integrate.api.nvidia.com)
-- Ollama com `gpt-oss:20b` no cpu6 (ou altere `MODELO_PLANEJADOR`)
+- Chave de API da NVIDIA para execução com Nemotron (obtenha em https://integrate.api.nvidia.com); IA LOCAL não usa essa chave
+- Ollama com `gpt-oss:20b` no planner (ou altere `MODELO_PLANEJADOR`/a configuração IA LOCAL)
 
 ## Estrutura do projeto
 
@@ -168,6 +178,23 @@ python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
 | `docs/codex/overview.md` | Início rápido do Codex, arquivos-chave |
 | `docs/codex/architecture.md` | Decisões de design, trade-offs |
 | `docs/codex/workflow.md` | Workflow padrão, comandos, troubleshooting |
+| `docs/codex/web-deployment.md` | Arquitetura e implantação do painel Web |
+| `docs/codex/verification.md` | Testes locais, segurança, mock Web e limites das evidências |
+
+## Verificação local
+
+Com o ambiente de desenvolvimento instalado:
+
+```bash
+FLEET_RUN_INTEGRATION=0 python -m pytest -o addopts='' -q
+python -m ruff check .
+python skill/colab_agent_fleet/scripts/fleet_public_safety.py --scan .
+for file in frontend/web/*.js; do node --check "$file" || exit 1; done
+(cd backend && ./mvnw test && ./mvnw -DskipTests package)
+git diff --check
+```
+
+Essas verificações não criam sessões nem executam uma fleet real. Consulte [verificação do sistema](docs/codex/verification.md) para build, Compose, teste do painel com backend simulado e limites das evidências.
 
 ## Licença
 

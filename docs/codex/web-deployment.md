@@ -9,7 +9,7 @@
 - **Artefatos**: cada run grava `plan.json`, `results.json`, `gates.json`, `summary.md` e, quando houver browser, `browser-captures/cpuN/` em volume privado. O repositório nunca é diretório web.
 - **Capturas**: o worker inventaria as imagens antigas antes das tarefas e baixa somente arquivos novos ou alterados de `/root/.openclaw/media/browser` ao final de cada CPU. PNG/JPEG/WebP são limitados a 12 por CPU e 15 MB cada; falha de mídia não apaga o resultado principal.
 
-O navegador recebe o token Bearer digitado pelo operador, mas não recebe `NVIDIA_API_KEY`. A chave NVIDIA existe apenas no ambiente do backend e é encaminhada pelo worker aos runtimes de execução.
+O navegador recebe o token Bearer digitado pelo operador, mas não recebe `NVIDIA_API_KEY`. A chave NVIDIA existe apenas no ambiente do backend e é encaminhada pelo worker aos runtimes de execução. O token não usa cookies nem Web Storage. Ao sair, o painel remove plano, logs, resultados e URLs `blob:` da sessão e invalida respostas assíncronas antigas, evitando que reapareçam no próximo login.
 
 ## Fluxo funcional
 
@@ -92,6 +92,7 @@ O botão **IA LOCAL** seleciona Ollama para a próxima missão. A configuração
 - É possível escolher planner, agentes e recursos em cpu1–cpu6. Cada run exige um planner e pelo menos um agente, com até duas tarefas por agente.
 - Limites somando planner e agentes: 2 T4, 2 L4 e 3 TPU V6E1. GPU usa `--gpu t4/l4`; TPU usa `--tpu V6E1`.
 - Ollama não possui aceleração TPU nesta integração; em TPU V6E1 ele usa a CPU do host.
+- O serviço Ollama e os gateways OpenClaw usam bind loopback; não devem ser expostos em `0.0.0.0`.
 - O backend encaminha `--local-config` como argumento JSON ao worker. O Python valida novamente modelos, máquinas, funções e limites antes de provisionar.
 - O plano aceita somente os agentes configurados, inclusive máquinas não contíguas. O planner nunca recebe tarefas.
 - O painel mostra uma única grade dinâmica de consoles, sem duplicar as telas da grade normal.
@@ -106,7 +107,7 @@ Os testes de interface usam backend simulado e não comprovam disponibilidade de
 - **Não reinicie o backend durante uma run.** Faça cancelamento e confirme o estado terminal antes da manutenção.
 - O polling guarda no máximo 500 eventos por resposta; o cliente continua do último `seq` sem transformar logs em estado.
 - Logs e resultados passam por redaction, mas redaction não substitui o controle de acesso nem torna dados privados adequados para publicação.
-- Rode a verificação padrão antes de publicar alterações; os testes unitários não validam Colab, Ollama ou NVIDIA reais.
+- Rode a [verificação do sistema](verification.md) antes de publicar alterações; os testes unitários não validam Colab, Ollama ou NVIDIA reais.
 
 Comandos de inspeção (não devem ser usados como relatório público sem revisar o conteúdo):
 

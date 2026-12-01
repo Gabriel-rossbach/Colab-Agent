@@ -3,7 +3,6 @@ import json
 
 import fleet_worker
 
-
 VALID_PLAN = {
     "request": "pesquise carros rápidos",
     "tasks": [

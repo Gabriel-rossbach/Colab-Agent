@@ -270,3 +270,39 @@ def test_comunicacao_de_provisionamento_aceita_cancelamento(tmp_path):
             )
         )
     assert process.returncode == -15
+
+
+def test_log_da_cli_redige_segredos_na_origem():
+    messages = []
+    secret = "valor-sintetico-sem-prefixo"
+
+    run_fleet._log(messages.append, f"NVIDIA_API_KEY={secret}")
+
+    assert len(messages) == 1
+    assert secret not in messages[0]
+    assert "REDACTED" in messages[0]
+
+
+def test_summary_da_cli_redige_request_e_resultados():
+    secret = "valor-sintetico-sem-prefixo"
+    results = [{
+        "maquina": "cpu1",
+        "task": 1,
+        "prompt": f"NVIDIA_API_KEY={secret}",
+        "sucesso": True,
+    }]
+    gates = run_fleet.aplicar_gates(results, run_fleet.PROMOTION_GATES_DEFAULTS)
+
+    summary = run_fleet.render_summary(results, gates, f"NVIDIA_API_KEY={secret}")
+
+    assert secret not in summary
+    assert "REDACTED" in summary
+
+
+def test_ollama_remoto_permite_somente_loopback():
+    script = run_fleet.gerar_comando_bash(
+        "prompt de teste", None, use_browser=False, trembolona=True, maquina="cpu1"
+    )
+
+    assert "export OLLAMA_HOST=127.0.0.1" in script
+    assert "export OLLAMA_HOST=0.0.0.0" not in script

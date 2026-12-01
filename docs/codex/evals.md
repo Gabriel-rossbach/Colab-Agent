@@ -4,16 +4,19 @@
 
 ```
 tests/
-├── conftest.py              # fixtures do pytest
-├── test_fleet_plan.py       # lógica de validação do plano
-├── test_gates.py            # lógica dos promotion gates
-├── test_public_safety.py    # helpers de redação (redaction)
-├── test_integration.py      # end-to-end (exige Colab)
-└── fixtures/
-    ├── valid_plan.json
-    ├── invalid_plan_dupes.json
-    └── invalid_plan_distribution.json
+├── conftest.py                    # fixtures compartilhadas
+├── test_fleet_plan.py             # validação do plano
+├── test_fleet_worker.py           # protocolo e artefatos do worker Web
+├── test_run_fleet_events.py       # eventos, retries, cancelamento e scripts remotos
+├── test_agent_output.py           # parsing seguro e bash -n nas quatro combinações
+├── test_browser_captures.py       # inventário, download e validação de imagens
+├── test_gates.py                  # promotion gates
+├── test_public_safety.py          # redaction e scanner com valores sintéticos
+├── test_integration.py            # integração externa desabilitada por padrão
+└── fixtures/                      # planos válidos e inválidos
 ```
+
+O backend possui uma suíte separada em `backend/src/test/java/`. O checklist completo, incluindo Java, JavaScript, Ruff, Compose e navegador com backend simulado, está em [verification.md](verification.md).
 
 ## Rodando os testes
 
@@ -25,7 +28,7 @@ python3 -m pytest tests/ -q
 python3 -m pytest tests/test_fleet_plan.py -v
 
 # Com cobertura
-python3 -m pytest tests/ --cov=skill/colab-agent-fleet/scripts --cov-report=term-missing
+python3 -m pytest tests/ --cov=skill/colab_agent_fleet/scripts --cov-report=term-missing
 
 # Pulando integração (exige Colab)
 python3 -m pytest tests/ -m "not integration" -q
@@ -127,10 +130,10 @@ export NVIDIA_API_KEY=nvapi-xxx
 colab new -s cpu1 && colab new -s cpu2  # etc.
 
 # Fluxo completo
-python3 -m colab_agent_fleet.scripts.init_fleet_plan.py \
+colab-fleet-plan \
   --out /tmp/plan.json \
   --request "pesquise 3 frameworks de teste Python"
-python3 -m colab_agent_fleet.scripts.run_fleet.py \
+colab-fleet-run \
   --plan /tmp/plan.json \
   --out /tmp/run \
   --auto-confirm
@@ -149,9 +152,12 @@ python3 -m colab_agent_fleet.scripts.run_fleet.py \
 
 ## Checklist de regressão (antes do release)
 
-- [ ] `python3 -m py_compile skill/colab-agent-fleet/scripts/*.py`
-- [ ] `python3 -m pytest tests/ -q` (todos passam)
-- [ ] `python3 skill/colab-agent-fleet/scripts/validate_fleet_plan.py --plan tests/fixtures/valid_plan.json --request "teste"`
-- [ ] `python3 skill/colab-agent-fleet/scripts/fleet_public_safety.py --scan .` (sem segredos)
-- [ ] Run manual da fleet com 2+ máquinas réussida
-- [ ] Dashboard TUI abre sem erro
+- [ ] `FLEET_RUN_INTEGRATION=0 python3 -m pytest -o addopts='' -q`
+- [ ] `python3 -m ruff check .`
+- [ ] `python3 -m py_compile fleet_worker.py dashboard.py run_fleet_cli.py stop_all.py skill/colab_agent_fleet/scripts/*.py`
+- [ ] `colab-fleet-validate --plan tests/fixtures/valid_plan.json --request "pesquise 5 carros mais rápidos e 5 motos mais rápidas"`
+- [ ] `python3 skill/colab_agent_fleet/scripts/fleet_public_safety.py --scan .`
+- [ ] `(cd backend && ./mvnw test && ./mvnw -DskipTests package)`
+- [ ] `for file in frontend/web/*.js; do node --check "$file" || exit 1; done`
+- [ ] Painel validado com backend simulado conforme `verification.md`
+- [ ] Uma run real somente em validação separada, autorizada e com evidências específicas

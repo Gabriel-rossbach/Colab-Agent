@@ -1,7 +1,6 @@
-import pytest
 from skill.colab_agent_fleet.scripts.run_fleet import (
-    aplicar_gates,
     PROMOTION_GATES_DEFAULTS,
+    aplicar_gates,
 )
 
 

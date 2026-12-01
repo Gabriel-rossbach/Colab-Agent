@@ -7,7 +7,7 @@
 # Criar a estrutura do plugin
 mkdir -p /root/openclaw-plugins/web-search/src
 
-# Escrever os arquivos do plugin (veja skill/colab-agent-fleet/scripts/ para o modelo)
+# Escrever os arquivos do plugin (veja skill/colab_agent_fleet/scripts/ para o modelo)
 # package.json, tsconfig.json, src/index.ts, src/duckduckgo-search.d.ts
 
 # Build

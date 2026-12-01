@@ -1,0 +1,17 @@
+# Falsos positivos revisados no histórico: exemplos documentados e valores
+# sintéticos do próprio teste de redaction. Não são credenciais reais.
+# Exceções limitadas a commit, arquivo, regra e linha; não ignoram novos achados.
+9c25005ebdb1705316fc423ce87214a6f3c7a239:tests/test_public_safety.py:generic-api-key:19
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:docs/codex/evals.md:generic-api-key:103
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:skill/colab_agent_fleet/scripts/fleet_public_safety.py:generic-api-key:101
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:skill/colab_agent_fleet/scripts/fleet_public_safety.py:curl-auth-header:102
+9c25005ebdb1705316fc423ce87214a6f3c7a239:tests/test_public_safety.py:curl-auth-header:92
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:tests/test_public_safety.py:generic-api-key:13
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:tests/test_public_safety.py:generic-api-key:19
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:tests/test_public_safety.py:generic-api-key:31
+002da4e04b5bdf1b07ca7fa9b096a694c9102fe3:tests/test_public_safety.py:curl-auth-header:70
+
+# Mesmos exemplos sintéticos na árvore atual (scan de diretório, sem commit).
+docs/codex/evals.md:generic-api-key:106
+tests/test_public_safety.py:generic-api-key:19
+tests/test_public_safety.py:curl-auth-header:107

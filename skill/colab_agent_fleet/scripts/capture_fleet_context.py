@@ -6,14 +6,26 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 try:  # Suporta tanto import pelo pacote quanto execução direta do script.
-    from .fleet_public_safety import REDACTED, redact_env, redact_path, redact_text, sanitize_for_public
+    from .fleet_public_safety import (
+        REDACTED,
+        redact_env,
+        redact_path,
+        redact_text,
+        sanitize_for_public,
+    )
 except ImportError:  # pragma: no cover - caminho usado por ``python arquivo.py``
-    from fleet_public_safety import REDACTED, redact_env, redact_path, redact_text, sanitize_for_public
+    from fleet_public_safety import (
+        REDACTED,
+        redact_env,
+        redact_path,
+        redact_text,
+        sanitize_for_public,
+    )
 
 
 def _record_error(errors: list[str] | None, cmd: list[str], detail: str) -> None:
@@ -116,7 +128,7 @@ def write_private_json(path: str | Path, payload: dict[str, Any]) -> None:
         json.dump(payload, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
     try:
-        os.chmod(destination, 0o600)
+        destination.chmod(0o600)
     except OSError:
         # Alguns sistemas de arquivos não suportam chmod; os.open já usou 0600.
         pass
@@ -130,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
 
     errors: list[str] = []
     context = {
-        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "git": git_info(errors, args.repo_root),
         "env": env_info(),
         "colab_sessions": colab_sessions(errors),

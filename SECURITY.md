@@ -1,6 +1,6 @@
 # Política de Segurança
 
-## Reportando uma vulnerabilidades
+## Reportando uma vulnerabilidade
 
 **Não abra issues públicas para vulnerabilidades de segurança.**
 
@@ -27,6 +27,8 @@ Responderemos em até 48 horas e coordenaremos a divulgação.
 - Use `.env.example` como modelo
 - Os pontos de saída pública usam `fleet_public_safety.py` para redação; revise os artefatos mesmo assim
 - O scanner local está disponível em `fleet_public_safety.py --scan .`; não há workflow de CI configurado neste repositório
+- Logs e artefatos da CLI também passam por redaction na origem; revise o histórico e use um scanner independente antes de publicar
+- O checklist de verificação está em `docs/codex/verification.md`
 
 ### Sessões Colab
 - Cada sessão usa o runtime remoto e a autenticação da CLI `colab`; o acesso depende da conta operadora
@@ -41,7 +43,9 @@ Responderemos em até 48 horas e coordenaremos a divulgação.
 ### Painel Web
 - O backend exige Bearer token em todos os endpoints `/api`, exceto health
 - O token de acesso e a chave NVIDIA são segredos distintos; a chave NVIDIA não é enviada ao JavaScript do painel
+- O token fica somente em memória; logout remove dados da run e invalida respostas assíncronas da sessão anterior
 - O proxy publica somente o frontend e `/api`; artefatos ficam fora do diretório web
+- Gateways OpenClaw e Ollama usam loopback; não exponha esses serviços em interfaces públicas
 
 ### Tratamento de dados
 - Resultados ficam em diretório privado por execução e são servidos somente pela API autenticada

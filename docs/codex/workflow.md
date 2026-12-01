@@ -32,10 +32,10 @@
 ### Gerar plano
 ```bash
 # Interativo (com dashboard)
-python3 -m colab_agent_fleet.dashboard
+python3 dashboard.py
 
 # Headless (CI/automação)
-python3 -m colab_agent_fleet.scripts.init_fleet_plan.py \
+colab-fleet-plan \
   --out /tmp/plan.json \
   --request "sua pesquisa aqui" \
   --model gpt-oss:20b
@@ -43,7 +43,7 @@ python3 -m colab_agent_fleet.scripts.init_fleet_plan.py \
 
 ### Validar plano
 ```bash
-python3 -m colab_agent_fleet.scripts.validate_fleet_plan.py \
+colab-fleet-validate \
   --plan /tmp/plan.json \
   --request "sua pesquisa aqui"
 ```
@@ -51,12 +51,12 @@ python3 -m colab_agent_fleet.scripts.validate_fleet_plan.py \
 ### Executar a fleet
 ```bash
 # Com confirmação
-python3 -m colab_agent_fleet.scripts.run_fleet.py \
+colab-fleet-run \
   --plan /tmp/plan.json \
   --out /tmp/run
 
 # Auto-confirmação (CI)
-python3 -m colab_agent_fleet.scripts.run_fleet.py \
+colab-fleet-run \
   --plan /tmp/plan.json \
   --out /tmp/run \
   --auto-confirm \
@@ -65,7 +65,7 @@ python3 -m colab_agent_fleet.scripts.run_fleet.py \
 
 ### Renderizar resumo
 ```bash
-python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
+colab-fleet-summary \
   --results /tmp/run.jsonl \
   --gates /tmp/run_gates.json \
   --request "pedido original" \
@@ -74,7 +74,7 @@ python3 -m colab_agent_fleet.scripts.render_fleet_summary.py \
 
 ### Capturar contexto (antes da run)
 ```bash
-python3 -m colab_agent_fleet.scripts.capture_fleet_context.py \
+colab-fleet-context \
   --out /tmp/context.json \
   --repo-root .
 ```
@@ -137,26 +137,26 @@ jobs:
       - uses: actions/checkout@v4
       - name: Setup Python
         uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
+        with: { python-version: '3.12' }
       - name: Instalar dependências
         run: pip install -e . pytest textual google-colab-cli
       - name: Gerar plano
         env:
           MODELO_PLANEJADOR: gpt-oss:20b
         run: |
-          python3 -m colab_agent_fleet.scripts.init_fleet_plan.py \
+          colab-fleet-plan \
             --out /tmp/plan.json \
             --request "${{ github.event.inputs.request }}"
       - name: Validar plano
         run: |
-          python3 -m colab_agent_fleet.scripts.validate_fleet_plan.py \
+          colab-fleet-validate \
             --plan /tmp/plan.json \
             --request "${{ github.event.inputs.request }}"
       - name: Rodar a fleet
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
-          python3 -m colab_agent_fleet.scripts.run_fleet.py \
+          colab-fleet-run \
             --plan /tmp/plan.json \
             --out /tmp/run \
             --auto-confirm

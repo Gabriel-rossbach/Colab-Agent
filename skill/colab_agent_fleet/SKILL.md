@@ -37,7 +37,7 @@ Se o objetivo principal for pesquisa profunda em máquina única, use um loop de
 1. **Instale a skill** (do ClawHub ou local):
    ```bash
    mkdir -p "$CODEX_HOME/skills"
-   rsync -a skill/colab-agent-fleet/ "$CODEX_HOME/skills/colab-agent-fleet/"
+   rsync -a skill/colab_agent_fleet/ "$CODEX_HOME/skills/colab-agent-fleet/"
    ```
 
 2. **Configure o ambiente** (`.env` na raiz do projeto):
@@ -47,11 +47,9 @@ Se o objetivo principal for pesquisa profunda em máquina única, use um loop de
    MODELO_PLANEJADOR=gpt-oss:20b     # modelo Ollama no cpu6 (GPU)
    ```
 
-3. **Abra o dashboard** (humano no loop):
+3. **Abra o dashboard** (humano no loop, na raiz do repositório com Python 3.12+):
    ```bash
-   python3 -m colab_agent_fleet.dashboard
-   # ou rode o orquestrador diretamente:
-   python3 -m colab_agent_fleet.orchestrator "pesquise 5 plugins de navegação para OpenClaw"
+   python3 dashboard.py
    ```
 
 4. **Ou use os scripts diretamente** para CI/automação:
@@ -64,6 +62,7 @@ Se o objetivo principal for pesquisa profunda em máquina única, use um loop de
    # Executar o plano (exige CLI do Colab autenticada)
    python3 {baseDir}/scripts/run_fleet.py \
      --plan /tmp/fleet-plan.json \
+     --out /tmp/fleet-run \
      --auto-confirm
    ```
 

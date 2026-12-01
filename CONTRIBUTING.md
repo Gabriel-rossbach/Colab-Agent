@@ -9,10 +9,10 @@ cd colab-agent-fleet
 
 # Instalar dependências
 pip install -e ".[dev]"
-# ou: pip install textual colab-cli duckduckgo-search python-dotenv pytest
+# Dependência correta da CLI: google-colab-cli (não instale colab-cli)
 
 # Instalar plugin (para testes locais)
-cd skill/colab-agent-fleet/scripts
+cd skill/colab_agent_fleet/scripts
 # O plugin é buildado no Colab; build local é opcional
 
 # Rodar testes
@@ -21,7 +21,7 @@ python3 -m pytest tests/ -q
 
 ## Estilo de código
 
-- Python 3.11+
+- Python 3.12+ (a CLI Colab 0.8+ não é compatível com Python 3.11)
 - Type hints em todas as funções públicas
 - Formatação com `black` (line length 100)
 - Lint com `ruff`
@@ -49,10 +49,10 @@ chore: atualiza dependências
 
 1. Fork e crie a branch: `git checkout -b feat/minha-feature`
 2. Faça as alterações com testes
-3. Rode a verificação: `python3 -m py_compile skill/... && python3 -m pytest -q`
-4. Rode o scan de segurança: `python3 skill/colab-agent-fleet/scripts/fleet_public_safety.py --scan .`
-5. Push e abra o PR com a descrição das alterações
-6. O CI deve passar (sintaxe, testes, segurança)
+3. Rode `FLEET_RUN_INTEGRATION=0 python3 -m pytest -o addopts='' -q` e `python3 -m ruff check .`
+4. Rode os testes backend/frontend e o scan descritos em `docs/codex/verification.md`
+5. Revise `git diff --check` e o diff público antes de publicar
+6. Push e abra o PR com a descrição das alterações e as verificações executadas
 
 ## Adicionando novas funcionalidades
 
@@ -79,7 +79,7 @@ chore: atualiza dependências
 pytest tests/ -q
 
 # Com cobertura
-pytest tests/ --cov=skill/colab-agent-fleet/scripts --cov-report=term-missing
+pytest tests/ --cov=skill/colab_agent_fleet/scripts --cov-report=term-missing
 
 # Pulando integração
 pytest tests/ -m "not integration" -q

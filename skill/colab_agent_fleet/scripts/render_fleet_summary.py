@@ -6,7 +6,7 @@ import html
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -106,7 +106,7 @@ def render(resultados: list[dict[str, Any]], gates: dict[str, Any], request: str
         "# Fleet Research Summary",
         "",
         f"**Request:** {_public_text(safe_request)}",
-        f"**Generated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        f"**Generated:** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         "",
         f"## Promotion Gates: {'✅ PASS' if gates.get('gate_pass') is True else '❌ FAIL'}",
         f"- Total tasks: {gates.get('total_tasks', 0)}",

@@ -11,7 +11,7 @@ public final class SensitiveDataRedactor {
 
     private static final String REDACTED = "[OCULTO]";
     private static final String SECRET_NAME =
-            "(?:NVIDIA_API_KEY|[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY))";
+            "(?:NVIDIA_API_KEY|[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_?KEY|CREDENTIALS?|SESSION_?ID))";
     private static final Pattern SECRET_FIELD_PATTERN = Pattern.compile("(?i)^" + SECRET_NAME + "$");
     private static final Pattern QUOTED_SECRET_PATTERN = Pattern.compile(
             "(?i)(\\b" + SECRET_NAME + "\\b[\"']?\\s*[=:]\\s*)([\"'])(.*?)\\2");

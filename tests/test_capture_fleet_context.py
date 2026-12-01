@@ -4,8 +4,6 @@ import stat
 from datetime import datetime
 from types import SimpleNamespace
 
-import pytest
-
 from skill.colab_agent_fleet.scripts import capture_fleet_context as capture
 from skill.colab_agent_fleet.scripts.fleet_public_safety import REDACTED
 

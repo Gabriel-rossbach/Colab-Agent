@@ -18,18 +18,22 @@ O painel Web usa HTML/CSS/JavaScript puro + proxy same-origin, sem etapa de buil
 mkdir -p "$CODEX_HOME/skills"
 rsync -a skill/colab_agent_fleet/ "$CODEX_HOME/skills/colab-agent-fleet/"
 
-# 2. Configurar o ambiente
+# 2. Configurar o ambiente (Python 3.12+)
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
 cp .env.example .env
-# Edite o .env com sua NVIDIA_API_KEY
+chmod 600 .env
+# NVIDIA_API_KEY só é necessária para execução com NVIDIA
 
 # 3. Rodar o dashboard (TUI)
-python3 -m colab_agent_fleet.dashboard
+python3 dashboard.py
 
 # Ou rodar headless
-python3 -m colab_agent_fleet.scripts.init_fleet_plan.py \
+colab-fleet-plan \
   --out /tmp/plan.json \
   --request "pesquise 5 plugins de navegação para OpenClaw"
-python3 -m colab_agent_fleet.scripts.run_fleet.py \
+colab-fleet-run \
   --plan /tmp/plan.json \
   --out /tmp/run \
   --auto-confirm
@@ -38,20 +42,18 @@ python3 -m colab_agent_fleet.scripts.run_fleet.py \
 ## Verificação padrão (rodar antes de commitar)
 
 ```bash
-# 1. Checagem de sintaxe de todos os scripts
-python3 -m py_compile skill/colab_agent_fleet/scripts/*.py
-
-# 2. Testes unitários
-python3 -m pytest tests/ -q
-
-# 3. Scan de segurança pública
+FLEET_RUN_INTEGRATION=0 python3 -m pytest -o addopts='' -q
+python3 -m ruff check .
+python3 -m py_compile fleet_worker.py dashboard.py run_fleet_cli.py stop_all.py skill/colab_agent_fleet/scripts/*.py
 python3 skill/colab_agent_fleet/scripts/fleet_public_safety.py --scan .
-
-# 4. Validar plano de exemplo
-python3 skill/colab_agent_fleet/scripts/validate_fleet_plan.py \
+for file in frontend/web/*.js; do node --check "$file" || exit 1; done
+(cd backend && ./mvnw test && ./mvnw -DskipTests package)
+colab-fleet-validate \
   --plan tests/fixtures/valid_plan.json \
   --request "pesquise 5 carros mais rápidos e 5 motos mais rápidas"
 ```
+
+O fluxo completo, incluindo Compose e painel com backend simulado, está em [verification.md](verification.md).
 
 ## Arquivos-chave para agentes Codex
 

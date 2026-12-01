@@ -3,15 +3,20 @@
 CLI runner for Colab Agent Fleet - Automation/Debug mode.
 Runs without TUI, uses mock prompt from agent config, shows all logs in terminal.
 """
+# ruff: noqa: E402
+# O import do motor depende do caminho SKILL_ROOT configurado em runtime.
+
 import asyncio
 import os
 import sys
-import yaml
-from pathlib import Path
 from collections import defaultdict
+from pathlib import Path
+
+import yaml
 
 # Carrega .env
 from dotenv import load_dotenv
+
 load_dotenv()
 
 # Adiciona skill ao path
@@ -24,7 +29,7 @@ from run_fleet import rodar_maquina
 def load_agent_config():
     """Carrega config do agente (openai.yaml)"""
     config_path = SKILL_ROOT / "agents" / "openai.yaml"
-    with open(config_path, 'r') as f:
+    with config_path.open() as f:
         return yaml.safe_load(f)
 
 
@@ -38,9 +43,7 @@ async def run_automation_mode(config: dict):
     auto = config.get("automation", {})
     enabled = auto.get("enabled", False)
     mock_prompt = auto.get("mock_prompt", "pesquise 5 plugins do OpenClaw e traga em português")
-    timeout_minutes = auto.get("timeout_minutes", 25)
-    timeout_seconds = timeout_minutes * 60
-    
+
     # Browser config
     browser_cfg = config.get("browser", {})
     use_browser = browser_cfg.get("enabled", False)
@@ -75,7 +78,7 @@ async def run_automation_mode(config: dict):
     for t in tasks:
         print(f"   [cpu{t['cpu']}] [tarefa{t['task']}] {t['prompt'][:100]}...")
     
-    maquinas_usadas = sorted(set(t['cpu'] for t in tasks))
+    maquinas_usadas = sorted({t['cpu'] for t in tasks})
     print(f"\n📤 Executando em {len(maquinas_usadas)} máquina(s): {maquinas_usadas}")
     print("-" * 70)
     
@@ -107,7 +110,9 @@ async def run_automation_mode(config: dict):
     confirmadas = 0
     total = len(tasks)
     print("-" * 70)
-    for (cpu, itens), resultado in zip(sorted(itens_por_cpu.items()), resultados):
+    for (cpu, itens), resultado in zip(
+        sorted(itens_por_cpu.items()), resultados, strict=True
+    ):
         if isinstance(resultado, Exception):
             print(f"❌ cpu{cpu} falhou: {resultado}")
         else:
@@ -138,7 +143,7 @@ async def main():
         print(f"⏱️  Timeout de automação: {timeout_minutes} minutos")
         try:
             await asyncio.wait_for(run_automation_mode(config), timeout=timeout_seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             print(f"\n⏰ Timeout de {timeout_minutes} min atingido. Encerrando automação.")
     else:
         print("📱 Modo normal (TUI) - automation.enabled: false")

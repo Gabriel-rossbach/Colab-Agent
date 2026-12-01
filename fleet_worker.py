@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Adaptador JSON Lines entre o backend Java e o motor Python da fleet."""
 
+# ruff: noqa: E402
+# Os imports locais dependem de SKILL_SCRIPTS e do carregamento prévio do .env.
+
 import argparse
 import asyncio
 import json
@@ -19,8 +22,14 @@ sys.path.insert(0, str(SKILL_SCRIPTS))
 load_dotenv(REPO_ROOT / ".env")
 
 from fleet_public_safety import redact_text, sanitize_for_public
-
 from init_fleet_plan import PlannerCancelled, gerar_plano
+from local_config import (
+    executor_cpus,
+    executor_for_machine,
+    normalize_local_config,
+    resource_flags,
+    resource_label,
+)
 from run_fleet import (
     PROMOTION_GATES_DEFAULTS,
     FleetCancelled,
@@ -29,13 +38,6 @@ from run_fleet import (
     rodar_maquina,
 )
 from validate_fleet_plan import validar_plano_json
-from local_config import (
-    executor_cpus,
-    executor_for_machine,
-    normalize_local_config,
-    resource_flags,
-    resource_label,
-)
 
 EVENT_FIELDS = {
     "run.state": {"state", "message"},
@@ -76,15 +78,15 @@ class JsonEmitter:
 
 def _prepare_run_dir(run_dir: Path) -> Path:
     run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(run_dir, 0o700)
+    run_dir.chmod(0o700)
     return run_dir
 
 
 def _write_private(path: Path, content: str) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
-    with open(temporary, "w", encoding="utf-8") as handle:
+    with temporary.open("w", encoding="utf-8") as handle:
         handle.write(content)
-    os.chmod(temporary, 0o600)
+    temporary.chmod(0o600)
     temporary.replace(path)
 
 
@@ -257,7 +259,7 @@ class FleetWorker:
     async def execute(self) -> int:
         try:
             self._check_cancelled()
-            with open(self.run_dir / "plan.json", "r", encoding="utf-8") as handle:
+            with (self.run_dir / "plan.json").open(encoding="utf-8") as handle:
                 plan = json.load(handle)
             valid, errors = validar_plano_json(
                 plan,

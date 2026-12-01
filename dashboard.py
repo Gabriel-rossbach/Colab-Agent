@@ -1,19 +1,24 @@
+# ruff: noqa: E402
+# Os imports locais dependem de SKILL_ROOT e do carregamento prévio do .env.
+
 import asyncio
 import os
 import sys
-import yaml
 from collections import defaultdict
 from pathlib import Path
 
+import yaml
+
 # Carrega .env antes de tudo
 from dotenv import load_dotenv
+
 load_dotenv()
 
+from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import Grid
-from textual.widgets import Header, Footer, RichLog, Input
-from textual import work
 from textual.events import Click
+from textual.widgets import Footer, Header, Input, RichLog
 
 # Adiciona skill ao path para imports locais
 SKILL_ROOT = Path(__file__).parent / "skill" / "colab_agent_fleet"
@@ -21,14 +26,13 @@ sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 
 from init_fleet_plan import gerar_plano
 from run_fleet import rodar_maquina
-from validate_fleet_plan import etiquetas_esperadas
 
 
 def load_browser_config() -> bool:
     """Carrega config do browser do openai.yaml"""
     config_path = SKILL_ROOT / "agents" / "openai.yaml"
     try:
-        with open(config_path, 'r') as f:
+        with config_path.open() as f:
             config = yaml.safe_load(f)
             return config.get("browser", {}).get("enabled", False)
     except Exception:
@@ -157,7 +161,7 @@ class ColabOrchestrator(App):
             for t in tasks:
                 log_cpu6.write(f"   [cpu{t['cpu']}] [tarefa{t['task']}] {t['prompt'][:110]}...")
 
-            maquinas_usadas = sorted(set(t['cpu'] for t in tasks))
+            maquinas_usadas = sorted({t['cpu'] for t in tasks})
             log_cpu6.write(
                 f"\n⏸ Vou ligar {len(maquinas_usadas)} máquina(s). Digite 'continuar' para iniciar, "
                 "ou outra coisa para cancelar."
@@ -191,7 +195,9 @@ class ColabOrchestrator(App):
 
             confirmadas = 0
             total = len(tasks)
-            for (cpu, itens), resultado in zip(sorted(itens_por_cpu.items()), resultados):
+            for (cpu, _itens), resultado in zip(
+                sorted(itens_por_cpu.items()), resultados, strict=True
+            ):
                 if isinstance(resultado, Exception):
                     log_cpu6.write(f"❌ cpu{cpu} falhou: {resultado}")
                 else:

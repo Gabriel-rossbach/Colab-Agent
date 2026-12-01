@@ -4,10 +4,9 @@ Validador de fleet plan — standalone, usado em CI e por outros scripts.
 Portado de plano.py validar_plano() com adaptações para fleet JSON.
 """
 
+import difflib
 import json
 import re
-import difflib
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -182,27 +181,30 @@ def validar_plano_json(
 
 def validar_arquivo(caminho: Path, request: str = "") -> tuple[bool, list[str]]:
     try:
-        with open(caminho, "r", encoding="utf-8") as f:
+        with caminho.open(encoding="utf-8") as f:
             plan = json.load(f)
     except Exception as e:
         return False, [f"falha ao ler JSON: {e}"]
     return validar_plano_json(plan, request)
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Valida fleet plan JSON")
     parser.add_argument("--plan", required=True, help="Caminho do fleet-plan.json")
     parser.add_argument("--request", default="", help="Pedido original (para checar nomes inventados)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     ok, erros = validar_arquivo(Path(args.plan), args.request)
     if ok:
         print("✅ Plan válido")
-        sys.exit(0)
-    else:
-        print("❌ Plan inválido:")
-        for e in erros:
-            print(f"  - {e}")
-        sys.exit(1)
+        return 0
+    print("❌ Plan inválido:")
+    for erro in erros:
+        print(f"  - {erro}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

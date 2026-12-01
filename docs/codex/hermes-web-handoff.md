@@ -1,6 +1,6 @@
 # Handoff para o Hermes — painel Web da Colab Agent Fleet
 
-> Atualização posterior: a interface foi substituída por HTML/CSS/JavaScript puro em `frontend/web/`, sem Flutter, SDK ou etapa de build. As seções históricas sobre Flutter abaixo não descrevem mais o deploy atual. O proxy e o backend continuam usando o mesmo contrato REST.
+> Documento histórico: registra o handoff de 2026-11-19 e não representa o estado atual nem uma autorização vigente. A interface atual usa HTML/CSS/JavaScript puro em `frontend/web/`; as pendências Flutter, contagens e instruções de Git abaixo são apenas históricas. Use `web-deployment.md` para operação e `verification.md` para as verificações atuais.
 
 - **Data:** 2026-11-19
 - **Branch de trabalho:** `feat-web-automation`

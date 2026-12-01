@@ -7,7 +7,6 @@ import re
 from copy import deepcopy
 from typing import Any
 
-
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MACHINE_PATTERN = re.compile(r"^cpu[1-6]$")
 RESOURCE_FLAGS = {

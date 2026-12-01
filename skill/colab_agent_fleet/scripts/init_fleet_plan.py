@@ -10,6 +10,8 @@ Suporte a IA LOCAL:
 - Recursos permitidos: até 2 T4, 2 L4 e 3 TPU V6E1 por run
 - O planner nunca executa tarefas; cada executor recebe no máximo duas
 """
+# ruff: noqa: E402
+# O validador é importado após incluir o diretório do script no sys.path.
 
 import argparse
 import asyncio
@@ -18,9 +20,7 @@ import json
 import os
 import re
 import sys
-import subprocess
 from pathlib import Path
-from typing import Any, Optional
 
 
 class PlannerCancelled(Exception):
@@ -50,7 +50,7 @@ async def _encerrar_processo(proc) -> None:
         return
     try:
         await asyncio.wait_for(proc.wait(), timeout=5)
-    except (asyncio.TimeoutError, ProcessLookupError):
+    except (TimeoutError, ProcessLookupError):
         try:
             proc.kill()
         except ProcessLookupError:
@@ -82,7 +82,7 @@ async def _comunicar_com_timeout(
                     asyncio.shield(communication),
                     timeout=min(1, remaining),
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
     except asyncio.CancelledError:
         await _encerrar_processo(proc)
@@ -108,20 +108,18 @@ async def _limpar_planner_remoto(maquina: str, callback_log=None) -> None:
     proc.stdin.close()
     try:
         await asyncio.wait_for(proc.wait(), timeout=15)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         await _encerrar_processo(proc)
 
 
 # Reuse validation logic
 sys.path.insert(0, str(Path(__file__).parent))
-from validate_fleet_plan import (
-    validar_plano_json,
-    etiquetas_esperadas,
-    MAX_MAQUINAS,
-    MAX_POR_MAQUINA,
-    MAX_TAREFAS,
-)
 from local_config import executor_cpus, normalize_local_config, resource_flags
+from validate_fleet_plan import (
+    MAX_POR_MAQUINA,
+    etiquetas_esperadas,
+    validar_plano_json,
+)
 
 # ─── PLANNER SKILL (prompt de sistema) ────────────────────────────
 SKILL_PLANEJADOR = """\
@@ -278,8 +276,8 @@ def chamar_ollama(mensagens: list[dict], modelo: str = "gpt-oss:20b") -> str | N
         payload["think"] = "low"
 
     try:
-        import urllib.request
         import urllib.error
+        import urllib.request
 
         req = urllib.request.Request(
             "http://localhost:11434/api/chat",
@@ -431,7 +429,7 @@ async def chamar_ollama_remoto(
             raise PlannerCancelled("Cancelamento solicitado durante o planejamento remoto")
         try:
             linha = await asyncio.wait_for(proc.stdout.readline(), timeout=1)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue
         if not linha:
             break
@@ -471,7 +469,7 @@ def gerar_plano(
     pedido: str,
     modelo: str,
     max_tentativas: int = 4,
-    planner_machine: Optional[str] = None,
+    planner_machine: str | None = None,
     callback_log=None,
     flags_gpu: str = "",
     browser_enabled: bool = True,
@@ -564,7 +562,7 @@ def gerar_plano(
 
         if ok:
             total = len(tarefas)
-            msg = f"✅ Plan válido: {total} tarefa(s) em {len(set(t['cpu'] for t in tarefas))} máquina(s)"
+            msg = f"✅ Plan válido: {total} tarefa(s) em {len({t['cpu'] for t in tarefas})} máquina(s)"
             if callback_log:
                 callback_log(msg)
             else:
@@ -604,14 +602,14 @@ def gerar_plano(
 
         mensagens.append({"role": "assistant", "content": resposta})
         mensagens.append({"role": "user", "content":
-            f"Corrija o plano. Erros:\n" + "\n".join(f"- {e}" for e in erros) +
+            "Corrija o plano. Erros:\n" + "\n".join(f"- {e}" for e in erros) +
             f"\n\n{distribuicao}\n" +
-            f"- Máximo 2 tarefas por máquina (tarefa1, tarefa2)\n" +
+            "- Máximo 2 tarefas por máquina (tarefa1, tarefa2)\n" +
             regra_maquinas +
-            f"- Não repita prompts\n" +
-            f"- CPUs são VMs isoladas: não compartilham browser, sessão, arquivos nem resultados\n" +
-            f"- Uma jornada com estado deve ficar inteira em UMA tarefa e UMA CPU; não a divida para paralelizar\n" +
-            f"- Uma tarefa por categoria pedida"})
+            "- Não repita prompts\n" +
+            "- CPUs são VMs isoladas: não compartilham browser, sessão, arquivos nem resultados\n" +
+            "- Uma jornada com estado deve ficar inteira em UMA tarefa e UMA CPU; não a divida para paralelizar\n" +
+            "- Uma tarefa por categoria pedida"})
 
     return None
 
@@ -669,7 +667,7 @@ def main():
 
     # Garante diretório
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
+    with Path(args.out).open("w", encoding="utf-8") as f:
         json.dump(plan, f, ensure_ascii=False, indent=2)
 
     print(f"📄 Plan salvo em {args.out}")

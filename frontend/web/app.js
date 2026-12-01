@@ -34,6 +34,7 @@ function emptyMachines() {
 
 const state = {
   token: '',
+  sessionGeneration: 0,
   trembolona: false,
   timer: null,
   pollBusy: false,
@@ -324,6 +325,7 @@ async function login(event) {
   dom['login-button'].disabled = true;
   dom['login-button'].textContent = 'Validando...';
   showMessage(dom['login-error'], '');
+  state.sessionGeneration += 1;
   state.token = candidate;
   try {
     await api('/api/health', { auth: false });
@@ -346,25 +348,38 @@ async function login(event) {
 
 function logout(message = '') {
   if (state.timer) clearInterval(state.timer);
+  state.sessionGeneration += 1;
   state.timer = null;
   state.token = '';
   state.trembolona = false;
+  state.actionBusy = false;
+  state.pollBusy = false;
+  dom.loading.hidden = true;
   state.runs = [];
   state.selected = null;
-  state.artifacts = null;
-  state.artifactsRunId = null;
   state.machines = emptyMachines();
   state.generalLogs = [];
-  state.lastEventSeq = 0;
-  clearCaptureUrls();
-  dom['run-captures'].hidden = true;
-  dom['browser-captures'].replaceChildren();
+  state.artifactsLoading = false;
+  resetRunTracking();
+  dom['run-section'].hidden = true;
+  dom['plan-content'].replaceChildren();
+  dom['run-request'].textContent = '';
+  dom['run-id'].textContent = '';
+  dom['run-state'].textContent = '';
+  showMessage(dom['run-result'], '');
+  showMessage(dom['run-error'], '');
+  dom['artifacts-summary'].textContent = '';
+  dom['artifacts-results'].replaceChildren();
+  showMessage(dom['artifacts-error'], '');
+  showMessage(dom['action-error'], '');
+  showPollError('');
   dom.token.value = '';
   dom['dashboard-view'].hidden = true;
   dom['login-view'].hidden = false;
   showMessage(dom['login-error'], message);
-  window.asciiMeadow?.setExecuting(false);
-  renderTrembolona();
+  renderRuns();
+  renderRun();
+  renderMachines();
 }
 
 function upsertRun(run) {
@@ -387,25 +402,35 @@ function mergeSelected(detail) {
 
 async function refresh(manual) {
   if (!state.token || state.pollBusy) return;
+  const generation = state.sessionGeneration;
   state.pollBusy = true;
   if (manual) dom.loading.hidden = false;
   showPollError('');
   try {
-    state.runs = await api('/api/runs');
+    const runs = await api('/api/runs');
+    if (generation !== state.sessionGeneration || !state.token) return;
+    state.runs = runs;
     renderRuns();
     if (state.selected) {
-      const current = state.runs.find((run) => run.id === state.selected.id);
+      const selectedId = state.selected.id;
+      const current = state.runs.find((run) => run.id === selectedId);
       if (current) mergeSelected(current);
       if (!TERMINAL_STATES.has(state.selected.state)) {
-        mergeSelected(await api(`/api/runs/${encodeURIComponent(state.selected.id)}`));
+        const detail = await api(`/api/runs/${encodeURIComponent(selectedId)}`);
+        if (generation !== state.sessionGeneration || !state.token) return;
+        mergeSelected(detail);
       }
       await loadEvents();
     }
   } catch (error) {
-    showPollError(`Falha ao atualizar: ${error.message}`);
+    if (generation === state.sessionGeneration && state.token) {
+      showPollError(`Falha ao atualizar: ${error.message}`);
+    }
   } finally {
-    state.pollBusy = false;
-    dom.loading.hidden = true;
+    if (generation === state.sessionGeneration) {
+      state.pollBusy = false;
+      dom.loading.hidden = true;
+    }
   }
 }
 
@@ -433,17 +458,25 @@ function renderRuns() {
 
 async function selectRun(id) {
   if (!id) return;
+  const generation = state.sessionGeneration;
   const previousId = state.selected?.id;
   state.selected = state.runs.find((run) => run.id === id) || { id, state: 'DESCONHECIDO' };
   if (previousId !== id) resetRunTracking();
   renderRun();
   renderMachines();
   try {
-    mergeSelected(await api(`/api/runs/${encodeURIComponent(id)}`));
+    const detail = await api(`/api/runs/${encodeURIComponent(id)}`);
+    if (generation !== state.sessionGeneration || state.selected?.id !== id) return;
+    mergeSelected(detail);
     await loadEvents();
-    if (TERMINAL_STATES.has(state.selected.state) || state.selected.result) await loadArtifacts();
+    if (generation === state.sessionGeneration && state.selected?.id === id
+        && (TERMINAL_STATES.has(state.selected.state) || state.selected.result)) {
+      await loadArtifacts();
+    }
   } catch (error) {
-    showMessage(dom['action-error'], `Falha ao abrir a run: ${error.message}`);
+    if (generation === state.sessionGeneration && state.token) {
+      showMessage(dom['action-error'], `Falha ao abrir a run: ${error.message}`);
+    }
   }
 }
 
@@ -476,6 +509,7 @@ async function createRun(event) {
   }
   setActionBusy(true);
   showMessage(dom['action-error'], '');
+  const generation = state.sessionGeneration;
   try {
     const run = await api('/api/runs', {
       method: 'POST',
@@ -486,6 +520,7 @@ async function createRun(event) {
         localConfig,
       },
     });
+    if (generation !== state.sessionGeneration || !state.token) return;
     state.selected = run;
     upsertRun(run);
     resetRunTracking();
@@ -495,9 +530,11 @@ async function createRun(event) {
     renderMachines();
     await loadEvents();
   } catch (error) {
-    showMessage(dom['action-error'], `Não foi possível criar a run: ${error.message}`);
+    if (generation === state.sessionGeneration && state.token) {
+      showMessage(dom['action-error'], `Não foi possível criar a run: ${error.message}`);
+    }
   } finally {
-    setActionBusy(false);
+    if (generation === state.sessionGeneration) setActionBusy(false);
   }
 }
 
@@ -511,15 +548,20 @@ async function confirmRun() {
       : `Confirmar a execução de ${run.plan.tasks.length} tarefa(s) nas máquinas cpu1–cpu5?`,
   );
   if (!approved) return;
+  const generation = state.sessionGeneration;
   setActionBusy(true);
   showMessage(dom['action-error'], '');
   try {
-    mergeSelected(await api(`/api/runs/${encodeURIComponent(run.id)}/confirm`, { method: 'POST' }));
+    const detail = await api(`/api/runs/${encodeURIComponent(run.id)}/confirm`, { method: 'POST' });
+    if (generation !== state.sessionGeneration || state.selected?.id !== run.id) return;
+    mergeSelected(detail);
     await loadEvents();
   } catch (error) {
-    showMessage(dom['action-error'], `Falha ao confirmar: ${error.message}`);
+    if (generation === state.sessionGeneration && state.token) {
+      showMessage(dom['action-error'], `Falha ao confirmar: ${error.message}`);
+    }
   } finally {
-    setActionBusy(false);
+    if (generation === state.sessionGeneration) setActionBusy(false);
   }
 }
 
@@ -530,21 +572,25 @@ async function cancelRun() {
     'Cancelar esta run? A limpeza remota é de melhor esforço; verifique as sessões Colab depois.',
   );
   if (!approved) return;
+  const generation = state.sessionGeneration;
   setActionBusy(true);
   showMessage(dom['action-error'], '');
   try {
-    mergeSelected(await api(`/api/runs/${encodeURIComponent(run.id)}/cancel`, { method: 'POST' }));
+    const detail = await api(`/api/runs/${encodeURIComponent(run.id)}/cancel`, { method: 'POST' });
+    if (generation !== state.sessionGeneration || state.selected?.id !== run.id) return;
+    mergeSelected(detail);
     await loadEvents();
   } catch (error) {
-    showMessage(dom['action-error'], `Falha ao cancelar: ${error.message}`);
+    if (generation === state.sessionGeneration && state.token) {
+      showMessage(dom['action-error'], `Falha ao cancelar: ${error.message}`);
+    }
   } finally {
-    setActionBusy(false);
+    if (generation === state.sessionGeneration) setActionBusy(false);
   }
 }
 
 function renderRun() {
   const run = state.selected;
-  window.asciiMeadow?.setExecuting(run?.state === 'EXECUTING');
   renderTrembolona();
   dom['run-section'].hidden = !run;
   if (!run || !TERMINAL_STATES.has(run.state)) dom['run-captures'].hidden = true;
@@ -591,9 +637,11 @@ function renderRun() {
 async function loadEvents() {
   const run = state.selected;
   if (!run) return;
+  const generation = state.sessionGeneration;
   const events = await api(
     `/api/runs/${encodeURIComponent(run.id)}/events?after=${state.lastEventSeq}&limit=500`,
   );
+  if (generation !== state.sessionGeneration || state.selected?.id !== run.id) return;
   let changed = false;
   for (const event of events) {
     const seq = Number(event.seq || 0);
@@ -715,7 +763,7 @@ function renderCapturePlaceholders() {
   });
 }
 
-async function loadBrowserCaptures(runId) {
+async function loadBrowserCaptures(runId, generation) {
   const captures = Array.isArray(state.artifacts?.captures) ? state.artifacts.captures : [];
   const figures = Array.from(dom['browser-captures'].children);
   let nextIndex = 0;
@@ -730,7 +778,8 @@ async function loadBrowserCaptures(runId) {
       try {
         const blob = await apiBlob(capture.url);
         const objectUrl = URL.createObjectURL(blob);
-        if (state.selected?.id !== runId || state.artifactsRunId !== runId || !figure) {
+        if (generation !== state.sessionGeneration
+            || state.selected?.id !== runId || state.artifactsRunId !== runId || !figure) {
           URL.revokeObjectURL(objectUrl);
           continue;
         }
@@ -752,7 +801,7 @@ async function loadBrowserCaptures(runId) {
         open.rel = 'noopener';
         figure.querySelector('.capture-status').replaceWith(open);
       } catch (error) {
-        if (state.selected?.id !== runId || !figure) continue;
+        if (generation !== state.sessionGeneration || state.selected?.id !== runId || !figure) continue;
         failures += 1;
         const frame = figure.querySelector('.browser-capture-frame');
         frame.replaceChildren(element('span', 'capture-placeholder capture-error-text', '[ falha ao carregar ]'));
@@ -765,7 +814,7 @@ async function loadBrowserCaptures(runId) {
     { length: Math.min(4, captures.length) },
     () => loadNext(),
   ));
-  if (state.selected?.id === runId && failures > 0) {
+  if (generation === state.sessionGeneration && state.selected?.id === runId && failures > 0) {
     showMessage(dom['captures-error'], `${failures} captura(s) não puderam ser carregadas.`);
   }
 }
@@ -774,19 +823,23 @@ async function loadArtifacts(force = false) {
   const run = state.selected;
   if (!run || state.artifactsLoading) return;
   if (!force && state.artifactsRunId === run.id) return;
+  const generation = state.sessionGeneration;
   state.artifactsLoading = true;
   dom['artifacts-section'].hidden = false;
   dom['artifacts-retry'].hidden = true;
   showMessage(dom['artifacts-error'], '');
   dom['artifacts-summary'].textContent = 'Carregando artefatos...';
   try {
-    state.artifacts = await api(`/api/runs/${encodeURIComponent(run.id)}/artifacts`);
+    const artifacts = await api(`/api/runs/${encodeURIComponent(run.id)}/artifacts`);
+    if (generation !== state.sessionGeneration || state.selected?.id !== run.id) return;
+    state.artifacts = artifacts;
     state.artifactsRunId = run.id;
     clearCaptureUrls();
     renderArtifacts();
     renderCapturePlaceholders();
-    await loadBrowserCaptures(run.id);
+    await loadBrowserCaptures(run.id, generation);
   } catch (error) {
+    if (generation !== state.sessionGeneration || state.selected?.id !== run.id) return;
     state.artifactsRunId = run.id;
     dom['run-captures'].hidden = true;
     clearCaptureUrls();
@@ -794,7 +847,7 @@ async function loadArtifacts(force = false) {
     dom['artifacts-summary'].textContent = '';
     dom['artifacts-retry'].hidden = false;
   } finally {
-    state.artifactsLoading = false;
+    if (generation === state.sessionGeneration) state.artifactsLoading = false;
   }
 }
 

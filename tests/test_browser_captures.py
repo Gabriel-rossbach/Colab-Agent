@@ -1,8 +1,8 @@
 import asyncio
 import base64
+from pathlib import Path
 
 from skill.colab_agent_fleet.scripts import run_fleet
-
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -55,7 +55,7 @@ def test_download_anexa_somente_novas_e_preserva_antigas(monkeypatch, tmp_path):
     async def fake_exec(*args, **kwargs):
         calls.append(args)
         destination = args[-1]
-        with open(destination, "wb") as handle:
+        with Path(destination).open("wb") as handle:
             handle.write(PNG)
         return FakeProcess()
 
@@ -94,7 +94,7 @@ def test_falha_de_uma_captura_nao_interrompe_as_demais(monkeypatch, tmp_path):
         returncode = 0
 
     async def fake_exec(*args, **kwargs):
-        with open(args[-1], "wb") as handle:
+        with Path(args[-1]).open("wb") as handle:
             handle.write(b"nao-e-imagem" if "invalida" in args[-1] else PNG)
         return FakeProcess()
 

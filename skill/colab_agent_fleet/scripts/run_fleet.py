@@ -25,7 +25,11 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+
+try:  # Suporta import pelo pacote e execução direta do script.
+    from .fleet_public_safety import redact_text, sanitize_for_public
+except ImportError:  # pragma: no cover - caminho usado por ``python arquivo.py``
+    from fleet_public_safety import redact_text, sanitize_for_public
 
 
 class FleetCancelled(Exception):
@@ -49,6 +53,11 @@ async def _emit_event(event_callback, **event) -> None:
         await resultado
 
 
+def _log(callback_log, message) -> None:
+    """Redige na origem para proteger tanto o worker Web quanto a CLI."""
+    callback_log(redact_text(str(message)))
+
+
 async def _encerrar_processo(proc) -> None:
     if proc.returncode is not None:
         return
@@ -58,7 +67,7 @@ async def _encerrar_processo(proc) -> None:
         return
     try:
         await asyncio.wait_for(proc.wait(), timeout=5)
-    except (asyncio.TimeoutError, ProcessLookupError):
+    except (TimeoutError, ProcessLookupError):
         try:
             proc.kill()
         except ProcessLookupError:
@@ -90,7 +99,7 @@ async def _comunicar_com_timeout(
                     asyncio.shield(communication),
                     timeout=min(1, remaining),
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
     except asyncio.CancelledError:
         await _encerrar_processo(proc)
@@ -100,7 +109,7 @@ async def _comunicar_com_timeout(
 
 async def _limpar_processos_remotos(maquina: str, callback_log) -> None:
     """Melhor esforço: encerra agente/gateway sem desligar a sessão Colab."""
-    callback_log(f"🧹 {maquina}: limpando processos remotos após cancelamento...")
+    _log(callback_log, f"🧹 {maquina}: limpando processos remotos após cancelamento...")
     proc = await asyncio.create_subprocess_shell(
         f"colab ssh -s {maquina}",
         stdin=asyncio.subprocess.PIPE,
@@ -117,9 +126,9 @@ async def _limpar_processos_remotos(maquina: str, callback_log) -> None:
     proc.stdin.close()
     try:
         await asyncio.wait_for(proc.wait(), timeout=15)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         await _encerrar_processo(proc)
-        callback_log(f"⚠️ {maquina}: limpeza remota excedeu o tempo limite.")
+        _log(callback_log, f"⚠️ {maquina}: limpeza remota excedeu o tempo limite.")
 
 
 BROWSER_CAPTURE_REMOTE_DIR = "/root/.openclaw/media/browser"
@@ -216,7 +225,7 @@ async def _list_browser_captures(
 
 def _valid_capture_content(path: Path) -> bool:
     suffix = path.suffix.lower()
-    with open(path, "rb") as handle:
+    with path.open("rb") as handle:
         header = handle.read(12)
     if suffix == ".png":
         return header.startswith(b"\x89PNG\r\n\x1a\n")
@@ -238,23 +247,24 @@ async def _download_new_browser_captures(
     current = await _list_browser_captures(maquina, cancel_path)
     new_items = _new_browser_captures(before, current)
     if len(new_items) > BROWSER_CAPTURE_MAX_PER_MACHINE:
-        callback_log(
+        _log(
+            callback_log,
             f"⚠️ {maquina}: {len(new_items)} capturas novas; "
             f"baixando somente as {BROWSER_CAPTURE_MAX_PER_MACHINE} mais recentes."
         )
         new_items = new_items[-BROWSER_CAPTURE_MAX_PER_MACHINE:]
     if not new_items:
-        callback_log(f"📸 {maquina}: nenhuma captura nova do browser.")
+        _log(callback_log, f"📸 {maquina}: nenhuma captura nova do browser.")
         return []
 
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(destination, 0o700)
+    destination.chmod(0o700)
     downloaded = []
     for item in new_items:
         name = item["name"]
         if item["size"] > BROWSER_CAPTURE_MAX_BYTES:
-            callback_log(f"⚠️ {maquina}: captura {name} excede 15 MB e foi ignorada.")
+            _log(callback_log, f"⚠️ {maquina}: captura {name} excede 15 MB e foi ignorada.")
             continue
         target = destination / name
         temporary = destination / f".part-{name}"
@@ -286,7 +296,7 @@ async def _download_new_browser_captures(
             if not valid:
                 detail = output.decode("utf-8", errors="replace")[-160:]
                 raise RuntimeError(f"arquivo ausente, incompleto ou inválido: {detail}")
-            os.chmod(temporary, 0o600)
+            temporary.chmod(0o600)
             temporary.replace(target)
             downloaded.append(name)
         except FleetCancelled:
@@ -294,9 +304,9 @@ async def _download_new_browser_captures(
             raise
         except Exception as exc:
             temporary.unlink(missing_ok=True)
-            callback_log(f"⚠️ {maquina}: falha ao baixar captura {name}: {exc}")
+            _log(callback_log, f"⚠️ {maquina}: falha ao baixar captura {name}: {exc}")
 
-    callback_log(f"📸 {maquina}: {len(downloaded)} captura(s) nova(s) anexada(s) à run.")
+    _log(callback_log, f"📸 {maquina}: {len(downloaded)} captura(s) nova(s) anexada(s) à run.")
     return downloaded
 
 
@@ -417,12 +427,12 @@ def build_script_agente(
     gpu_type, _ = gpu_para_executor(maquina, trembolona, resource_override)
     model_id = local_model or "qwen3.5:4b"
 
-    browser_install = rf"""
+    browser_install = r"""
 # Browser tool (Google Chrome)
-if [ "{{use_browser_str}}" = "true" ]; then
+if [ "{use_browser_str}" = "true" ]; then
     echo "[*] Instalando Google Chrome..."
     wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-    {{ apt-get update -qq && apt-get install -y -qq ./google-chrome-stable_current_amd64.deb; }} > /tmp/browser-install.log 2>&1
+    { apt-get update -qq && apt-get install -y -qq ./google-chrome-stable_current_amd64.deb; } > /tmp/browser-install.log 2>&1
     echo "[*] Browser pronto."
 fi
 """.replace("{use_browser_str}", "true" if use_browser else "false")
@@ -670,7 +680,7 @@ if ! command -v ollama &> /dev/null; then
 fi
 
 echo "[*] Subindo servidor Ollama..."
-export OLLAMA_HOST=0.0.0.0
+export OLLAMA_HOST=127.0.0.1
 export OLLAMA_CONTEXT_LENGTH=32768
 export OLLAMA_KEEP_ALIVE=24h
 export OLLAMA_FLASH_ATTENTION=1
@@ -764,7 +774,7 @@ if ! command -v ollama &> /dev/null; then
 fi
 
 echo "[*] Subindo servidor Ollama..."
-export OLLAMA_HOST=0.0.0.0
+export OLLAMA_HOST=127.0.0.1
 export OLLAMA_CONTEXT_LENGTH=32768
 export OLLAMA_KEEP_ALIVE=24h
 export OLLAMA_FLASH_ATTENTION=1
@@ -1073,7 +1083,7 @@ async def garantir_maquina(
         state="PROVISIONING",
         message="Verificando sessão Colab",
     )
-    callback_log(f"🔍 Verificando sessão {maquina}...")
+    _log(callback_log, f"🔍 Verificando sessão {maquina}...")
     proc = await asyncio.create_subprocess_shell(
         "colab sessions",
         stdout=asyncio.subprocess.PIPE,
@@ -1091,12 +1101,12 @@ async def garantir_maquina(
     saida = stdout.decode("utf-8", errors="replace")
 
     if f"[{maquina.lower()}]" in saida.lower():
-        callback_log(f"✅ {maquina} online.")
+        _log(callback_log, f"✅ {maquina} online.")
         return
 
     if _cancel_requested(cancel_path):
         raise FleetCancelled(f"Cancelamento solicitado antes de criar {maquina}")
-    callback_log(f"⚠️ {maquina} offline. Criando instância...")
+    _log(callback_log, f"⚠️ {maquina} offline. Criando instância...")
     cmd = f"colab new -s {maquina} {flags}".strip()
     proc_new = await asyncio.create_subprocess_shell(
         cmd,
@@ -1111,11 +1121,11 @@ async def garantir_maquina(
     )
     texto_saida = saida.decode("utf-8", errors="replace")
     for linha in texto_saida.splitlines()[-5:]:
-        callback_log(linha)
+        _log(callback_log, linha)
     if proc_new.returncode != 0:
         raise RuntimeError(f"Falha ao criar {maquina}: {texto_saida[-500:]}")
 
-    callback_log("⏳ Aguardando boot (15s)...")
+    _log(callback_log, "⏳ Aguardando boot (15s)...")
     for _ in range(15):
         if _cancel_requested(cancel_path):
             raise FleetCancelled(f"Cancelamento solicitado durante boot de {maquina}")
@@ -1159,11 +1169,11 @@ async def rodar_maquina(
     if use_browser and capture_dir is not None:
         try:
             capture_baseline = await _list_browser_captures(maquina, cancel_path)
-            callback_log(f"📸 {maquina}: {len(capture_baseline)} captura(s) antiga(s) serão ignoradas.")
+            _log(callback_log, f"📸 {maquina}: {len(capture_baseline)} captura(s) antiga(s) serão ignoradas.")
         except FleetCancelled:
             raise
         except Exception as exc:
-            callback_log(f"⚠️ {maquina}: não foi possível inventariar capturas antigas: {exc}")
+            _log(callback_log, f"⚠️ {maquina}: não foi possível inventariar capturas antigas: {exc}")
 
     resultados = []
     houve_falha = False
@@ -1174,7 +1184,7 @@ async def rodar_maquina(
         if _cancel_requested(cancel_path):
             raise FleetCancelled(f"Cancelamento solicitado antes de {maquina} tarefa{n}")
 
-        callback_log(f"  ▶ {maquina} tarefa{n} iniciada.")
+        _log(callback_log, f"  ▶ {maquina} tarefa{n} iniciada.")
         script = gerar_comando_bash(
             prompt,
             chave_nvidia,
@@ -1205,7 +1215,7 @@ async def rodar_maquina(
                 state=estado,
             )
             if tentativa > 1:
-                callback_log(f"     🔁 Nova tentativa {tentativa}/{max_tentativas} da tarefa{n}...")
+                _log(callback_log, f"     🔁 Nova tentativa {tentativa}/{max_tentativas} da tarefa{n}...")
 
             try:
                 if _cancel_requested(cancel_path):
@@ -1225,18 +1235,18 @@ async def rodar_maquina(
                         raise FleetCancelled(f"Cancelamento solicitado em {maquina} tarefa{n}")
                     try:
                         linha = await asyncio.wait_for(proc.stdout.readline(), timeout=1)
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         continue
                     if not linha:
                         break
                     texto = _strip_ansi(linha.decode("utf-8", errors="replace").rstrip())
                     saida_lines.append(texto)
-                    callback_log(f"     {texto}")
+                    _log(callback_log, f"     {texto}")
 
                 await proc.wait()
                 saida = "\n".join(saida_lines)
                 sucesso = proc.returncode == 0 and "MISSAO_OK" in saida
-                callback_log(f"     {'✅' if sucesso else '❌'} {maquina} tarefa{n} {'ok' if sucesso else 'falhou'}")
+                _log(callback_log, f"     {'✅' if sucesso else '❌'} {maquina} tarefa{n} {'ok' if sucesso else 'falhou'}")
 
                 resultado = {
                     "maquina": maquina,
@@ -1264,7 +1274,7 @@ async def rodar_maquina(
                 try:
                     await _limpar_processos_remotos(maquina, callback_log)
                 except Exception as exc:
-                    callback_log(f"⚠️ {maquina}: falha na limpeza remota: {exc}")
+                    _log(callback_log, f"⚠️ {maquina}: falha na limpeza remota: {exc}")
                 await _emit_event(
                     event_callback,
                     type="task.state",
@@ -1284,7 +1294,7 @@ async def rodar_maquina(
             except Exception as e:
                 if proc is not None:
                     await _encerrar_processo(proc)
-                callback_log(f"     ❌ {maquina} tarefa{n} erro: {e}")
+                _log(callback_log, f"     ❌ {maquina} tarefa{n} erro: {e}")
                 resultado = {
                     "maquina": maquina,
                     "task": n,
@@ -1322,7 +1332,7 @@ async def rodar_maquina(
         except FleetCancelled:
             raise
         except Exception as exc:
-            callback_log(f"⚠️ {maquina}: coleta de capturas concluída com falha: {exc}")
+            _log(callback_log, f"⚠️ {maquina}: coleta de capturas concluída com falha: {exc}")
 
     await _emit_event(
         event_callback,
@@ -1358,24 +1368,26 @@ def aplicar_gates(resultados: list[dict], gates: dict) -> dict:
 
 
 def render_summary(resultados: list[dict], gates_result: dict, request: str) -> str:
-    """Gera markdown summary."""
+    """Gera markdown summary com redaction também para a CLI direta."""
+    safe_results = sanitize_for_public(resultados)
+    safe_request = redact_text(request)
     lines = [
-        f"# Fleet Run Summary",
-        f"",
-        f"**Request:** {request}",
+        "# Fleet Run Summary",
+        "",
+        f"**Request:** {safe_request}",
         f"**Timestamp:** {time.strftime('%Y-%m-%d %H:%M:%S')}",
-        f"",
+        "",
         f"## Gates: {'✅ PASS' if gates_result['gate_pass'] else '❌ FAIL'}",
         f"- Total tasks: {gates_result['total_tasks']}",
         f"- Successful: {gates_result['successful']}",
         f"- Success ratio: {gates_result['details']['actual_ratio']:.1%} "
         f"(min {gates_result['details']['min_success_ratio']:.0%})",
-        f"",
-        f"## Per-Machine Results",
+        "",
+        "## Per-Machine Results",
     ]
 
     by_machine = {}
-    for r in resultados:
+    for r in safe_results:
         by_machine.setdefault(r["maquina"], []).append(r)
 
     for maquina in sorted(by_machine):
@@ -1391,18 +1403,18 @@ def render_summary(resultados: list[dict], gates_result: dict, request: str) -> 
 
 async def main_async(args):
     # Carrega plan
-    with open(args.plan, "r", encoding="utf-8") as f:
+    with Path(args.plan).open(encoding="utf-8") as f:
         plan = json.load(f)
 
     # Valida
     sys.path.insert(0, str(Path(__file__).parent))
-    from validate_fleet_plan import validar_plano_json
     from local_config import (
         executor_cpus,
         executor_for_machine,
         normalize_local_config,
         resource_flags,
     )
+    from validate_fleet_plan import validar_plano_json
 
     local_cfg = normalize_local_config(args.local_config) if args.trembolona else None
     executores_locais = executor_cpus(local_cfg) if local_cfg else None
@@ -1438,7 +1450,7 @@ async def main_async(args):
         if args.trembolona:
             print(f"\n🧠 IA LOCAL ATIVA: Ollama + {local_cfg['agentModel']}")
             print(f"   Planner: {local_cfg['planner']['machine']}/{local_cfg['planner']['resource']} (já concluído)")
-            print(f"   NÃO usa NVIDIA_API_KEY")
+            print("   NÃO usa NVIDIA_API_KEY")
         resp = input(f"\nLançar {len(maquinas)} máquina(s)? [continuar/cancelar]: ").strip().lower()
         if resp not in ("continuar", "sim", "s", "y", "yes"):
             print("🛑 Cancelado pelo usuário")
@@ -1495,7 +1507,8 @@ async def main_async(args):
                     "timestamp": time.time(),
                 })
 
-    # Gates + Summary
+    # Gates + Summary. Os artefatos da CLI também podem ser compartilhados.
+    all_results = sanitize_for_public(all_results)
     gates = {**PROMOTION_GATES_DEFAULTS, **(args.gates or {})}
     gates_result = aplicar_gates(all_results, gates)
     summary_md = render_summary(all_results, gates_result, plan.get("request", ""))
@@ -1505,19 +1518,19 @@ async def main_async(args):
     out_base.parent.mkdir(parents=True, exist_ok=True)
 
     # JSONL results
-    with open(f"{out_base}.jsonl", "w", encoding="utf-8") as f:
+    with out_base.with_suffix(".jsonl").open("w", encoding="utf-8") as f:
         for r in all_results:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
     # Gates result
-    with open(f"{out_base}_gates.json", "w", encoding="utf-8") as f:
+    with Path(f"{out_base}_gates.json").open("w", encoding="utf-8") as f:
         json.dump(gates_result, f, ensure_ascii=False, indent=2)
 
     # Markdown summary
-    with open(f"{out_base}_summary.md", "w", encoding="utf-8") as f:
+    with Path(f"{out_base}_summary.md").open("w", encoding="utf-8") as f:
         f.write(summary_md)
 
-    print(f"\n📊 Resultados salvos em:")
+    print("\n📊 Resultados salvos em:")
     print(f"  {out_base}.jsonl")
     print(f"  {out_base}_gates.json")
     print(f"  {out_base}_summary.md")

@@ -1,7 +1,11 @@
-import pytest
+from pathlib import Path
+
 from skill.colab_agent_fleet.scripts.validate_fleet_plan import (
-    validar_plano_json,
     etiquetas_esperadas,
+    validar_plano_json,
+)
+from skill.colab_agent_fleet.scripts.validate_fleet_plan import (
+    main as validate_main,
 )
 
 
@@ -131,3 +135,15 @@ def test_quase_duplicata():
     ok, erros = validar_plano_json(plan, plan["request"])
     # Pode passar ou falhar dependendo do threshold; só testa que não crasha
     assert isinstance(ok, bool)
+
+
+def test_console_main_valida_arquivo(capsys):
+    code = validate_main([
+        "--plan",
+        str(Path("tests/fixtures/valid_plan.json")),
+        "--request",
+        "pesquise 5 carros mais rápidos e 5 motos mais rápidas",
+    ])
+
+    assert code == 0
+    assert "Plan válido" in capsys.readouterr().out

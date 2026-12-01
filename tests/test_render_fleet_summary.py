@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from skill.colab_agent_fleet.scripts import render_fleet_summary as summary
-from skill.colab_agent_fleet.scripts.fleet_public_safety import REDACTED
 
 
 def valid_gates():
