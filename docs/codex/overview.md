@@ -100,7 +100,7 @@ O fluxo completo, incluindo Compose e painel com backend simulado, está em [ver
 | Problema | Prevenção |
 |----------|-----------|
 | Lock do SQLite no lançamento paralelo | Pipeline escalonado (60s) no `run_fleet.py` |
-| Gateway não está pronto | Loop de health-check (30×2s) no script de deploy |
+| Gateway não está pronto | Aguarda `post-ready.startup-maintenance` no log até 100s; 53 medições ficaram entre 30–70s (mediana 50s) |
 | Plugin não carregou | Instalação explícita + `--accept-capabilities` |
 | colab ssh 429 | Serialize o SSH; não paralelize a mesma máquina |
 | Segredos nos logs | Use `fleet_public_safety.py` em todas as saídas |

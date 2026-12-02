@@ -36,17 +36,47 @@ colab ssh -s cpu1 -- comando arg1 arg2
 | `GPU not available` | Cota esgotada ou limite de região | Tente outro tipo de GPU (`--gpu l4`, `--gpu a100`) ou aguarde |
 | Startup lento | Boot frio da VM | Primeira run ~2–3 min; as seguintes ~30s |
 
+### OAuth em servidor headless
+
+Em Ubuntu Server sem D-Bus/GNOME Keyring, instale `keyrings.alt` no mesmo ambiente Python da CLI e selecione `PlaintextKeyring` antes de executar `colab login`:
+
+```bash
+python3 -m pip install keyrings.alt
+mkdir -p "$HOME/.config/python_keyring"
+printf '%s\n' '[backend]' \
+  'default-keyring=keyrings.alt.file.PlaintextKeyring' \
+  > "$HOME/.config/python_keyring/keyringrc.cfg"
+chmod 700 "$HOME/.config/python_keyring"
+chmod 600 "$HOME/.config/python_keyring/keyringrc.cfg"
+```
+
+A imagem `deploy/backend.Dockerfile` já instala `keyrings.alt`. Para gravar a configuração no volume `colab-home` antes do login no Compose:
+
+```bash
+docker compose -f deploy/compose.yaml --env-file .env run --rm --entrypoint sh backend -c '
+  mkdir -p "$HOME/.config/python_keyring"
+  printf "%s\n" "[backend]" "default-keyring=keyrings.alt.file.PlaintextKeyring" > "$HOME/.config/python_keyring/keyringrc.cfg"
+  chmod 700 "$HOME/.config/python_keyring"
+  chmod 600 "$HOME/.config/python_keyring/keyringrc.cfg"
+'
+```
+
+Conclua todo o fluxo OAuth/PKCE em um único processo e rode `colab sessions` duas vezes para confirmar que a segunda chamada não pede login. `PlaintextKeyring` armazena o token OAuth sem criptografia em arquivos locais: mantenha o `HOME` e o volume privados, restrinja as permissões e não publique esses arquivos.
+
 ### Ciclo de vida da sessão na fleet
 
 ```
 1. Orquestrador checa `colab sessions` → verifica se cpu1-cpu5 existem
-2. Se faltar → `colab new -s cpuN` (espera 15s de boot)
+2. Se faltar → `colab new -s cpuN` (espera atual de 15s para o boot inicial da VM, não para o gateway)
 3. Script de deploy roda via `colab ssh -s cpuN` (pipe via stdin)
-4. Script instala OpenClaw, plugin, configura NVIDIA, inicia o gateway
-5. Agente roda → retorna resultados
-6. Orquestrador agrega → humano vê o resumo
-7. Opcional: `colab stop -s cpuN` para economizar compute
+4. Script instala OpenClaw, plugin, configura NVIDIA e inicia o gateway
+5. Gateway fica pronto somente após `post-ready.startup-maintenance` em `/tmp/gateway.log`; o executor espera no máximo 100s, sem sleep fixo de 50s
+6. Agente roda → retorna resultados
+7. Orquestrador agrega → humano vê o resumo
+8. Opcional: `colab stop -s cpuN` para economizar compute
 ```
+
+Em 53 medições dos logs de runs locais, o tempo até o gateway ficar totalmente pronto variou de **30s a 70s**, com mediana de **50s**. Esses valores são evidência das runs existentes, não uma garantia para toda inicialização; o critério de pronto é o marcador no log e o health-check, não apenas o tempo decorrido.
 
 ## Formas GPU vs CPU
 
@@ -75,9 +105,14 @@ proc.stdin.close()
 
 ### Comando como argumento (limitado)
 ```bash
-# Só funciona para comandos simples, sem pipes/redirecionamentos
-colab ssh -s cpu1 -- openclaw agent exec "prompt"
+# Via gateway: exige gateway.auth.token/OPENCLAW_GATEWAY_TOKEN configurado
+colab ssh -s cpu1 -- openclaw agent --agent main --message "prompt"
+
+# Embedded: modo isolado que não exige gateway
+colab ssh -s cpu1 -- openclaw agent exec "prompt" --local-model-lean
 ```
+
+As duas formas foram conferidas no help do OpenClaw **2026.11.10**. `agent --agent main --message` usa o gateway; `agent exec` continua sendo a sintaxe atual para uma execução embedded isolada e não deve ser substituída nesse modo.
 
 ### Tratamento de saída (exit)
 Sempre termine o script com `exit` para fechar o SSH de forma limpa:
