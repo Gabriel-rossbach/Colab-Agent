@@ -111,7 +111,7 @@ python3 stop_all.py
 | `web_search is disabled` | Verifique se o plugin está instalado e o gateway rodando |
 | `SQLite offline maintenance` | Aguarde 30s; tente de novo; garanta o escalonamento do pipeline |
 | `colab ssh 429` | Aguarde o SSH anterior fechar; serialize |
-| `Gateway health-check timeout` | Aumente a espera; verifique `/tmp/gateway.log` |
+| `Gateway health-check timeout` | Verifique `post-ready.startup-maintenance` em `/tmp/gateway.log`; o pronto ocorre por marcador/health-check, não por sleep fixo |
 | `Plugin not found` | Reinstale: `openclaw plugins install /root/openclaw-plugins/web-search --force --accept-capabilities` |
 | `Rate limited` | O scraping HTML do DuckDuckGo tem limites; adicione delay ou reduza `max_results` |
 

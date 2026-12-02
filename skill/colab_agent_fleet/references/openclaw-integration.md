@@ -57,14 +57,16 @@ openclaw agent exec "prompt" --model nvidia/nemotron-3.5-lightning-30b-a3b --loc
 
 ### Para ferramentas de plugin (exige gateway)
 ```bash
-# Inicia o gateway (modo dev, sem auth, somente loopback)
-openclaw gateway run --dev --force --allow-unconfigured --auth none --bind loopback &
+# Defina OPENCLAW_GATEWAY_TOKEN com um valor aleatório local antes de iniciar.
+openclaw gateway run --dev --force --allow-unconfigured \
+  --auth token --token "$OPENCLAW_GATEWAY_TOKEN" --bind loopback --port 18789 &
 
-# Health-check
-curl -sf http://localhost:19000/health
+# Health-check usando o token do ambiente
+openclaw health
 
-# Depois roda o agente (vai conectar ao gateway para as chamadas de ferramenta)
-openclaw agent exec "Use web_search para..." --model nvidia/nemotron-3.5-lightning-30b-a3b
+# Execução via gateway na build 2026.11.10
+openclaw agent --agent main --message "Use web_search para..." \
+  --model nvidia/nemotron-3.5-lightning-30b-a3b
 ```
 
 ### Flags do gateway explicadas
@@ -73,7 +75,8 @@ openclaw agent exec "Use web_search para..." --model nvidia/nemotron-3.5-lightni
 | `--dev` | Config de dev + workspace se faltar |
 | `--force` | Mata o listener existente na porta |
 | `--allow-unconfigured` | Pula a checagem de gateway.mode |
-| `--auth none` | Sem token/senha obrigatório |
+| `--auth token` | Exige o token compartilhado também na conexão do agente |
+| `--token` | Define o token; por padrão também pode usar `OPENCLAW_GATEWAY_TOKEN` |
 | `--bind loopback` | Só 127.0.0.1 (sem exposição externa) |
 
 ## Modos de agent exec
@@ -106,7 +109,7 @@ echo "$NVIDIA_API_KEY" | openclaw models auth paste-api-key --provider nvidia
 | `plugin tool name conflict` | Vários plugins registram a mesma ferramenta; aceite o conflito ou renomeie |
 | `SQLite offline maintenance` | Aguarde ou reinicie o gateway; espace os disparos |
 | `gateway.mode missing` | `openclaw config set gateway.mode local` ou use `--allow-unconfigured` |
-| `auth required for plugins.enable` | O gateway exige auth; use `--auth none` em dev |
+| `auth required for plugins.enable` | Configure um token local e use `--auth token --token "$OPENCLAW_GATEWAY_TOKEN"`; não exponha o gateway sem auth |
 | `No API provider registered for api: ollama` | O OpenClaw 2026.11.6 não registra esse provider nativo nesta instalação. Use `api: "openai-completions"` e `baseUrl: "http://127.0.0.1:11434/v1"`; o Ollama expõe a API OpenAI-compatível nesse endpoint. |
 | `CUDA error: out of memory` na T4 | Verifique `nvidia-smi --query-compute-apps`: filhos `llama-server` de reinícios anteriores podem permanecer na VRAM. Mate `llama-server` junto com `ollama serve` no setup/cleanup. Use 16384 tokens e desabilite `memory-core`; 32768 também excede a memória. |
 | `Context overflow: prompt too large` com Ollama nativo | `contextWindow` é só metadado nesse caminho. Defina `contextTokens` ou `params.num_ctx` no modelo, alinhe `OLLAMA_CONTEXT_LENGTH` e reduza os schemas com `tools.allow`. |

@@ -859,7 +859,8 @@ export OPENCLAW_CONFIG_PATH="/root/.openclaw/openclaw.json"
 openclaw gateway --port 3456 --token "$OPENCLAW_GATEWAY_TOKEN" > /tmp/gateway.log 2>&1 &
 GATEWAY_PID=$!
 # Aguarda gateway ficar TOTALMENTE pronto (post-ready = todos os sidecars e plugins prontos)
-# Num gateway novo leva ~60-75s até "post-ready.startup-maintenance" - se o agent rodar antes, o browser tool não aparece
+# Em 53 logs de runs, o pós-ready levou 30-70s (mediana 50s); o timeout real é 100s.
+# Se o agent rodar antes de "post-ready.startup-maintenance", o browser tool não aparece.
 echo "[*] Aguardando gateway ficar totalmente pronto..."
 GATEWAY_READY=false
 for i in $(seq 1 20); do
@@ -1125,7 +1126,7 @@ async def garantir_maquina(
     if proc_new.returncode != 0:
         raise RuntimeError(f"Falha ao criar {maquina}: {texto_saida[-500:]}")
 
-    _log(callback_log, "⏳ Aguardando boot (15s)...")
+    _log(callback_log, "⏳ Aguardando boot inicial da VM (15s)...")
     for _ in range(15):
         if _cancel_requested(cancel_path):
             raise FleetCancelled(f"Cancelamento solicitado durante boot de {maquina}")

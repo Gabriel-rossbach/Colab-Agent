@@ -354,7 +354,7 @@ async def garantir_maquina_remota(
             callback_log(linha)
 
     if callback_log:
-        callback_log("⏳ Aguardando boot (15s)...")
+        callback_log("⏳ Aguardando boot inicial da VM (15s)...")
     for _ in range(15):
         if _cancel_requested(cancel_path):
             raise PlannerCancelled("Cancelamento solicitado durante boot do planner")
