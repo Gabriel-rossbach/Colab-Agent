@@ -36,6 +36,33 @@ colab ssh -s cpu1 -- comando arg1 arg2
 | `GPU not available` | Cota esgotada ou limite de região | Tente outro tipo de GPU (`--gpu l4`, `--gpu a100`) ou aguarde |
 | Startup lento | Boot frio da VM | Primeira run ~2–3 min; as seguintes ~30s |
 
+### OAuth em servidor headless
+
+Em Ubuntu Server sem D-Bus/GNOME Keyring, instale `keyrings.alt` no mesmo ambiente Python da CLI e selecione `PlaintextKeyring` antes de executar `colab login`:
+
+```bash
+python3 -m pip install keyrings.alt
+mkdir -p "$HOME/.config/python_keyring"
+printf '%s\n' '[backend]' \
+  'default-keyring=keyrings.alt.file.PlaintextKeyring' \
+  > "$HOME/.config/python_keyring/keyringrc.cfg"
+chmod 700 "$HOME/.config/python_keyring"
+chmod 600 "$HOME/.config/python_keyring/keyringrc.cfg"
+```
+
+A imagem `deploy/backend.Dockerfile` já instala `keyrings.alt`. Para gravar a configuração no volume `colab-home` antes do login no Compose:
+
+```bash
+docker compose -f deploy/compose.yaml --env-file .env run --rm --entrypoint sh backend -c '
+  mkdir -p "$HOME/.config/python_keyring"
+  printf "%s\n" "[backend]" "default-keyring=keyrings.alt.file.PlaintextKeyring" > "$HOME/.config/python_keyring/keyringrc.cfg"
+  chmod 700 "$HOME/.config/python_keyring"
+  chmod 600 "$HOME/.config/python_keyring/keyringrc.cfg"
+'
+```
+
+Conclua todo o fluxo OAuth/PKCE em um único processo e rode `colab sessions` duas vezes para confirmar que a segunda chamada não pede login. `PlaintextKeyring` armazena o token OAuth sem criptografia em arquivos locais: mantenha o `HOME` e o volume privados, restrinja as permissões e não publique esses arquivos.
+
 ### Ciclo de vida da sessão na fleet
 
 ```

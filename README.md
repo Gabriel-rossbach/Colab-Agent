@@ -50,6 +50,8 @@ docker compose -f deploy/compose.yaml --env-file .env run --rm --entrypoint cola
 docker compose -f deploy/compose.yaml --env-file .env up -d
 ```
 
+Se `colab login` falhar por falta de D-Bus/keyring em um servidor Linux sem interface, configure `keyrings.alt.file.PlaintextKeyring` no mesmo `HOME` usado pela CLI antes de repetir o login. Consulte o [runbook headless](skill/colab_agent_fleet/references/colab-operations.md#oauth-em-servidor-headless). Esse backend grava o token OAuth em texto claro; proteja o diretório e o volume e não os compartilhe.
+
 Esses comandos preparam a infraestrutura, mas não criam uma pesquisa. Consulte [implantação e operação do painel web](docs/codex/web-deployment.md) para TLS, autenticação, limites e Nginx alternativo. O Compose não publica a porta interna do backend, e a chave NVIDIA não é enviada ao navegador.
 
 ## Início rápido
@@ -58,8 +60,8 @@ Esses comandos preparam a infraestrutura, mas não criam uma pesquisa. Consulte 
 
 ```bash
 mkdir -p "$CODEX_HOME/skills"
-git clone https://github.com/seu-usuario/colab-agent-fleet.git
-rsync -a colab-agent-fleet/skill/colab_agent_fleet/ "$CODEX_HOME/skills/colab-agent-fleet/"
+git clone https://github.com/Gabriel-rossbach/Colab-Agent.git
+rsync -a Colab-Agent/skill/colab_agent_fleet/ "$CODEX_HOME/skills/colab-agent-fleet/"
 ```
 
 ### 2. Configurar o ambiente
@@ -174,7 +176,7 @@ colab-fleet-summary \
 | `skill/colab_agent_fleet/references/fleet-architecture.md` | Arquitetura, modos de falha, fluxo de dados |
 | `skill/colab_agent_fleet/references/plan-spec.md` | Schema JSON do plano da fleet, regras de distribuição |
 | `skill/colab_agent_fleet/references/promotion-gates.md` | Gate de sucesso, customização e limites |
-| `skill/colab_agent_fleet/references/public-safety.md` | Redefinição (redaction), prevenção de vazamento |
+| `skill/colab_agent_fleet/references/public-safety.md` | Sanitização (redaction) e prevenção de vazamento |
 | `docs/codex/overview.md` | Início rápido do Codex, arquivos-chave |
 | `docs/codex/architecture.md` | Decisões de design, trade-offs |
 | `docs/codex/workflow.md` | Workflow padrão, comandos, troubleshooting |

@@ -11,8 +11,6 @@
 .venv
 .runtime
 backend/target
-frontend/build
-frontend/.dart_tool
 dist
 build
 *.egg-info

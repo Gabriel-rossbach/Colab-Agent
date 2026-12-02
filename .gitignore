@@ -20,10 +20,6 @@ dist/
 build/
 *.egg-info/
 .pip/
-frontend/.dart_tool/
-frontend/build/
-frontend/.flutter-plugins*
-frontend/.metadata
 
 # Colab / OpenClaw
 .runtime/
